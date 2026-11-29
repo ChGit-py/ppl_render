@@ -11398,7 +11398,21 @@ def render_my_rank(visit, _n, team_id, target):
         bad_target = (f"There's no rank {target:,} to compare with: ranks run from 1 to {total:,}."
                       if total else None)
         target = None
-    rows = [r for r in ((history or {}).get('current') or []) if r.get('overall_rank')]
+    rows = [dict(r) for r in ((history or {}).get('current') or []) if r.get('overall_rank')]
+    # The profile summary is FPL's latest figure; the history's row for the
+    # gameweek in progress can lag well behind it. Use the summary for that
+    # gameweek so the movement tile and the chart's last point agree with
+    # the rank shown.
+    ev = entry.get('current_event')
+    if ev:
+        now = {'event': ev, 'overall_rank': rank,
+               'total_points': entry.get('summary_overall_points'),
+               'points': entry.get('summary_event_points'), 'rank': entry.get('summary_event_rank')}
+        cur = next((r for r in rows if r['event'] == ev), None)
+        if cur:
+            cur.update({k: v for k, v in now.items() if v is not None})
+        elif not rows or rows[-1]['event'] < ev:
+            rows.append(now)
     left = max(38 - int((data.get('current_gw') or {}).get('id') or 0), 0)
 
     # --- Positions to read from the overall standings
@@ -11428,11 +11442,8 @@ def render_my_rank(visit, _n, team_id, target):
                      className='tile-value', style={'color': COLORS['success_text'] if moved > 0 else
                                                     COLORS['danger_text'] if moved < 0 else None}),
             html.Div(f"from {rows[-2]['overall_rank']:,}", className='tile-sub')], className='tile'))
-    ev = entry.get('current_event')
-    if rows and rows[-1]['event'] == ev:
-        gw_pts, gw_rank = rows[-1].get('points'), rows[-1].get('rank')
-    else:
-        gw_pts, gw_rank = entry.get('summary_event_points'), entry.get('summary_event_rank')
+    gw_pts = entry.get('summary_event_points')
+    gw_rank = entry.get('summary_event_rank')
     if ev:
         tiles.append(_home_tile(f"GW{ev} points", f"{gw_pts if gw_pts is not None else '—'}",
                                 f"Gameweek rank {gw_rank:,}" if gw_rank else ""))
