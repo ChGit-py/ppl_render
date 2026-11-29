@@ -29,8 +29,9 @@ Pages are grouped into five sections. On desktop the sections run down a slim ra
 
 | Page | What it does |
 |---|---|
-| **Overview** | Next deadline with a live countdown (days, hours, minutes) and shortcuts to the key tools; a Model vs FPL summary; season numbers (managers, gameweek average and highest score, chips played); player spotlights; chip usage; and the **Rank Tracker**, which shows the points of managers at five distances above and below your rank (scaled to your rank, e.g. 25k–250k around 268k) and how far you are from a target rank. |
+| **Overview** | Next deadline with a live countdown (days, hours, minutes) and shortcuts to the key tools; a Model vs FPL summary; season numbers (managers, gameweek average and highest score, chips played); player spotlights; and chip usage. |
 | **Deadline** | A pre-deadline check for your team: lineup vs the best possible lineup, captain expected points and ceiling, availability flags and price risk, all in one pass. |
+| **My Rank** | Filled in from your saved team ID: overall rank (and the top % it puts you in), movement since the previous gameweek, gameweek points and rank, total points and best rank; a chart of your overall rank every gameweek; points behind the four nearest round-number ranks above you (top 250k, 100k...) and ahead of the one below, plus an optional rank of your own to compare with; and the managers at set distances above and below you (scaled to your rank). Figures only, read from FPL's overall standings. |
 | **Model Lab** | How close the app's projections and FPL's xP have come to the points players actually scored, gameweek by gameweek and player by player. See [Model Lab](#model-lab-how-accuracy-is-tracked). |
 
 ### 👕 My Team

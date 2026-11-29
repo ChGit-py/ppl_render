@@ -7445,6 +7445,13 @@ app.index_string = '''
             .tp-weeks td { padding: 9px 6px; border-bottom: 1px solid #f1ecf3; vertical-align: top; }
             .tp-weeks td.num { font-weight: 700; white-space: nowrap; }
             .tp-weeks td.win { background: #e6fff2; color: var(--green-ink); }
+            .mr-table td.gap { font-weight: 600; white-space: nowrap; }
+            .mr-table td.gap.behind { color: #c0264f; }
+            .mr-table td.gap.ahead { color: var(--green-ink); }
+            .mr-table tr.me td { background: #e6fff2; font-weight: 700; }
+            .mr-table tr.mine td { background: #f6f1f8; }
+            .mr-table tr.below td { color: var(--muted); }
+            @media (max-width: 700px) { .mr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
             .tp-weeks .fx { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
             .tp-hint { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
             .tp-week { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-top: 10px; }
@@ -7997,7 +8004,8 @@ MID_THR = SEASON['thresholds'].get('MID', 12)
 # short; each page's own heading carries its full name. A desktop rail and a
 # phone bottom bar both switch section; the tabs switch page within it.
 NAV_SECTIONS = [
-    ('home', 'Home', [('home', 'Overview'), ('deadline', 'Deadline'), ('model-lab', 'Model Lab')]),
+    ('home', 'Home', [('home', 'Overview'), ('deadline', 'Deadline'), ('my-rank', 'My Rank'),
+                      ('model-lab', 'Model Lab')]),
     ('team', 'My Team', [('my-squad', 'My Squad'), ('transfer-planner', 'Transfer Planner'),
                          ('chip-planner', 'Chip Planner'), ('squad-builder', 'Squad Builder'),
                          ('rivals', 'Mini-League Rivals')]),
@@ -8043,7 +8051,7 @@ LAZY_PAGES = [
     'home', 'defcon-bonus', 'bonus-consistency', 'defcon', 'xg', 'underlying',
     'value', 'form', 'cs', 'fixtures', 'fixture-ticker', 'fixture-outlook',
     'differentials', 'captain', 'transfers', 'model-lab', 'transfer-planner',
-    'squad-builder', 'xcs', 'shot-profiles', 'matchups', 'chance-quality', 'projections',
+    'squad-builder', 'xcs', 'shot-profiles', 'matchups', 'chance-quality', 'projections', 'my-rank',
 ]
 
 
@@ -8420,49 +8428,37 @@ app.layout = html.Div([
             # HOME PAGE
             html.Div(id='page-home', style={'display': 'block'}, children=[
                 html.Div(id='home-content'),
+            ]),
 
-                # RANK TRACKER — static so interval never resets it
-                html.Div([
-                    html.H2("Rank Tracker",
-                            style={'color': COLORS['primary'], 'margin': '0 0 4px 0'}),
-                    html.P("Enter your overall rank to see the points of the managers around you, and a target "
-                           "rank to see exactly how far off it you are. Every figure is read from FPL's "
-                           "overall standings.",
-                           style={'color': COLORS['text_light']})
-                ], style={'marginBottom': '24px', 'padding': '20px 0 0 0'}),
-
+            # MY RANK PAGE
+            html.Div(id='page-my-rank', style={'display': 'none'}, children=[
+                _page_heading(
+                    "My Rank",
+                    "Where you stand in the overall standings, read from FPL using your team ID: your rank "
+                    "over the season, the points behind the round-number ranks above you, and the managers "
+                    "around you."),
                 html.Div([
                     html.Div([
                         html.Div([
-                            html.Label("Your rank",
-                                       style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                            dcc.Input(id='rank-your', type='number', value=None, min=1, step=1,
-                                      placeholder='e.g. 444000',
-                                      style={'width': '100%', 'padding': '10px', 'borderRadius': '6px',
-                                             'border': '1px solid #ccc', 'fontSize': '15px'})
-                        ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            html.Label("FPL team ID", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            dcc.Input(id='mr-team-id', type='number', placeholder='e.g. 1234567', debounce=True,
+                                      inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
+                        ], className='tp-field'),
                         html.Div([
-                            html.Label("Target rank (optional)",
+                            html.Label("Compare with a rank (optional)",
                                        style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                            dcc.Input(id='rank-rival', type='number', value=None, min=1, step=1,
-                                      placeholder='e.g. 100000',
-                                      style={'width': '100%', 'padding': '10px', 'borderRadius': '6px',
-                                             'border': '1px solid #ccc', 'fontSize': '15px'})
-                        ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            dcc.Input(id='mr-target', type='number', placeholder='e.g. 100000', min=1, step=1,
+                                      debounce=True, inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
+                        ], className='tp-field'),
                         html.Div([
-                            html.Label("\u00a0", style={'display': 'block', 'marginBottom': '6px'}),
-                            html.Button("Check", id='rank-check-btn', n_clicks=0,
-                                        style={
-                                            'backgroundColor': COLORS['primary'], 'color': 'white',
-                                            'border': 'none', 'padding': '10px 24px', 'borderRadius': '6px',
-                                            'fontWeight': '600', 'fontSize': '15px', 'cursor': 'pointer',
-                                            'width': '100%'
-                                        })
-                        ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
-                    ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end',
-                              'marginBottom': '20px'}),
-                    html.Div(id='rank-result')
+                            html.Button("Show my rank", id='mr-go', n_clicks=0, className='tp-go',
+                                        style={'backgroundColor': COLORS['primary'], 'color': 'white',
+                                               'border': 'none', 'padding': '11px 22px', 'fontSize': '15px',
+                                               'cursor': 'pointer', 'width': '100%'}),
+                        ], className='tp-field tp-auto'),
+                    ], className='tp-controls'),
                 ], style=CARD_STYLE),
+                dcc.Loading(html.Div(id='mr-content'), type='circle', color=COLORS['primary']),
             ]),
 
             # DEFCON BONUS PAGE
@@ -10757,7 +10753,7 @@ ALL_PAGES = [
     'fixture-ticker', 'fixture-outlook', 'fixtures', 'xcs', 'differentials',
     'captain', 'transfers', 'transfer-planner', 'chip-planner',
     'rivals', 'deadline', 'my-squad', 'squad-builder',
-    'shot-profiles', 'matchups', 'chance-quality', 'projections',
+    'shot-profiles', 'matchups', 'chance-quality', 'projections', 'my-rank',
 ]
 assert sorted(PAGE_SECTION) == sorted(ALL_PAGES), 'every page needs a section'
 
@@ -11320,103 +11316,199 @@ def fetch_overall_position(position):
     return best.get('total'), best.get('entry_name')
 
 
+# Round-number ranks shown as milestones on My Rank: the four nearest above
+# you, and the first one below.
+RANK_MILESTONES = (1, 10, 100, 1_000, 5_000, 10_000, 50_000, 100_000, 250_000, 500_000,
+                   1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000)
+
+
+def _rank_short(n):
+    return (f"{n // 1_000_000}M" if n >= 1_000_000 and n % 1_000_000 == 0 else
+            f"{n // 1_000}k" if n >= 1_000 and n % 1_000 == 0 else f"{n:,}")
+
+
+def _pts_gap(gap):
+    """'12 behind' / '3 ahead' / 'level', from points theirs minus yours."""
+    if gap > 0:
+        return f"{gap:,} pt{'s' if gap != 1 else ''} behind"
+    if gap < 0:
+        return f"{-gap:,} pt{'s' if gap != -1 else ''} ahead"
+    return "level on points"
+
+
+def _rank_chart(rows):
+    """Overall rank each gameweek (better ranks plot higher), best one marked."""
+    xs = [r['event'] for r in rows]
+    ys = [r['overall_rank'] for r in rows]
+    best = min(rows, key=lambda r: r['overall_rank'])
+    fig = go.Figure(go.Scatter(
+        x=xs, y=ys, mode='lines+markers', line=dict(color=COLORS['primary'], width=3),
+        marker=dict(size=7, color=COLORS['primary']),
+        customdata=[[r.get('points', 0), r.get('rank') or 0, r.get('total_points', 0)] for r in rows],
+        hovertemplate=('GW%{x}: overall rank %{y:,}<br>%{customdata[0]} pts that week '
+                       '(GW rank %{customdata[1]:,})<br>%{customdata[2]:,} total<extra></extra>')))
+    fig.add_trace(go.Scatter(x=[best['event']], y=[best['overall_rank']], mode='markers+text',
+                             marker=dict(size=13, color='#00c46a', line=dict(width=2, color='white')),
+                             text=[f"Best {best['overall_rank']:,}"], textposition='top center',
+                             textfont=dict(color='#0a7d47', size=12), hoverinfo='skip'))
+    spread = max(ys) / max(min(ys), 1)
+    fig.update_layout(
+        template='plotly_white', height=300, margin=dict(l=10, r=10, t=30, b=30), showlegend=False,
+        font=dict(family=FONT_FAMILY),
+        xaxis=dict(title=None, dtick=1 if len(xs) <= 20 else 2, tickprefix='GW', fixedrange=True),
+        yaxis=dict(autorange='reversed', type='log' if spread > 4 else 'linear', tickformat=',d',
+                   fixedrange=True, title=None))
+    return dcc.Graph(figure=fig, config={'displayModeBar': False}, style={'height': '300px'})
+
+
 @callback(
-    Output('rank-result', 'children'),
-    Input('rank-check-btn', 'n_clicks'),
-    State('rank-your', 'value'),
-    State('rank-rival', 'value'),
+    Output('mr-content', 'children'),
+    [Input('visit-my-rank', 'data'), Input('mr-go', 'n_clicks'),
+     Input('mr-team-id', 'value'), Input('mr-target', 'value')],
     prevent_initial_call=True
 )
-def check_rank_gap(n_clicks, your_rank, dream_rank):
-    if not your_rank:
-        return html.P("Enter your overall rank.", style={'color': COLORS['danger_text']})
-    your_rank = int(your_rank)
-    dream_rank = int(dream_rank) if dream_rank else None
+def render_my_rank(visit, _n, team_id, target):
+    _need_visit(visit)
+    if not team_id:
+        return html.P("Enter your FPL team ID above. It's the number in your team's web address, and "
+                      "it's remembered across pages.", className='tp-hint', style={'textAlign': 'center'})
+    try:
+        team_id = int(team_id)
+    except (TypeError, ValueError):
+        return html.P("That doesn't look like a team ID.", style={'color': COLORS['danger_text']})
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_entry, f_hist = ex.submit(fetch_team_entry, team_id), ex.submit(fetch_entry_history, team_id)
+        entry, history = f_entry.result(), f_hist.result()
+    if not entry:
+        return html.P("Couldn't load that team from FPL. Check the team ID, or try again shortly.",
+                      style={'color': COLORS['danger_text']})
+    rank = entry.get('summary_overall_rank')
+    if not rank:
+        return html.P("No overall rank yet. FPL gives one after your first gameweek is played.",
+                      className='tp-hint', style={'textAlign': 'center'})
+    rank = int(rank)
     data = get_data()
     total = int(data.get('total_managers') or 0) or None
-    if total and (your_rank > total or (dream_rank and dream_rank > total)):
-        return html.P(f"Ranks go up to {total:,} this season.", style={'color': COLORS['danger_text']})
+    try:
+        target = int(target) if target else None
+    except (TypeError, ValueError):
+        target = None
+    bad_target = None
+    if target and (target < 1 or (total and target > total)):
+        bad_target = (f"There's no rank {target:,} to compare with: ranks run from 1 to {total:,}."
+                      if total else None)
+        target = None
+    rows = [r for r in ((history or {}).get('current') or []) if r.get('overall_rank')]
+    left = max(38 - int((data.get('current_gw') or {}).get('id') or 0), 0)
 
-    # Positions to read: you, the ladder around you, and the dream rank
-    steps = rank_ladder_steps(your_rank)
-    above = [your_rank - d for d in reversed(steps) if your_rank - d >= 1]
-    below = [your_rank + d for d in steps if not total or your_rank + d <= total]
-    wanted = sorted(set(above + [your_rank] + below + ([dream_rank] if dream_rank else [])))
+    # --- Positions to read from the overall standings
+    steps = rank_ladder_steps(rank)
+    above = [rank - d for d in reversed(steps) if rank - d >= 1]
+    below = [rank + d for d in steps if not total or rank + d <= total]
+    ms_above = sorted([m for m in RANK_MILESTONES if m < rank], reverse=True)[:4]
+    ms_below = [m for m in RANK_MILESTONES if m > rank and (not total or m <= total)][:1]
+    wanted = sorted(set(above + [rank] + below + ms_above + ms_below + ([target] if target else [])))
     with ThreadPoolExecutor(max_workers=8) as ex:
         found = dict(zip(wanted, ex.map(fetch_overall_position, wanted)))
-    my_pts = found[your_rank][0]
+    my_pts = found[rank][0]
     if my_pts is None:
-        return html.P("Couldn't read the overall standings from FPL just now \u2014 try again shortly.",
-                      style={'color': COLORS['danger_text'], 'marginTop': '12px'})
+        my_pts = entry.get('summary_overall_points')
 
-    # --- Around you ---
-    cell = {'padding': '8px 10px', 'borderBottom': '1px solid #eee'}
-    rows = []
-    for rk in above + [your_rank] + below:
+    # --- Headline tiles
+    pct = (rank / total * 100) if total else None
+    pct_txt = (f"Top {pct:.1f}%" if pct is not None and pct >= 0.1 else
+               f"Top {pct:.2f}%" if pct is not None else "")
+    tiles = [_home_tile("Overall rank", f"{rank:,}",
+                        f"{pct_txt} of {total:,} managers" if total else "")]
+    if len(rows) >= 2:
+        moved = rows[-2]['overall_rank'] - rows[-1]['overall_rank']
+        tiles.append(html.Div([
+            html.P(f"Since GW{rows[-2]['event']}", className='tile-label'),
+            html.Div(("▲ " if moved > 0 else "▼ " if moved < 0 else "") + f"{abs(moved):,}",
+                     className='tile-value', style={'color': COLORS['success_text'] if moved > 0 else
+                                                    COLORS['danger_text'] if moved < 0 else None}),
+            html.Div(f"from {rows[-2]['overall_rank']:,}", className='tile-sub')], className='tile'))
+    ev = entry.get('current_event')
+    if rows and rows[-1]['event'] == ev:
+        gw_pts, gw_rank = rows[-1].get('points'), rows[-1].get('rank')
+    else:
+        gw_pts, gw_rank = entry.get('summary_event_points'), entry.get('summary_event_rank')
+    if ev:
+        tiles.append(_home_tile(f"GW{ev} points", f"{gw_pts if gw_pts is not None else '—'}",
+                                f"Gameweek rank {gw_rank:,}" if gw_rank else ""))
+    best = min(rows, key=lambda r: r['overall_rank']) if rows else None
+    tiles.append(_home_tile("Total points", f"{int(entry.get('summary_overall_points') or 0):,}",
+                            f"Best rank {best['overall_rank']:,} (GW{best['event']})" if best else ""))
+    head = html.Div(tiles, className='tile-grid mr-tiles')
+
+    # --- Rank over the season
+    chart = None
+    if len(rows) >= 2:
+        chart = html.Div([
+            html.Div([html.Div([html.H3("Rank over the season"),
+                                html.P("Your overall rank after each gameweek. Better ranks plot higher.")])],
+                     className='lab-card-head'),
+            _rank_chart(rows)], style=CARD_STYLE)
+
+    # --- Milestones
+    def mrow(label, pos, cls=''):
+        pts = found.get(pos, (None, None))[0]
+        if pts is None or my_pts is None:
+            return html.Tr([html.Td(label), html.Td('—', className='num'), html.Td("couldn't read")],
+                           className=cls)
+        gap = pts - my_pts
+        extra = (f" ({gap / left:.1f} a week over {left} gameweeks left)"
+                 if gap > 0 and left and pos < rank else "")
+        return html.Tr([html.Td(label), html.Td(f"{pts:,}", className='num'),
+                        html.Td(_pts_gap(gap) + extra, className='gap ' + ('behind' if gap > 0 else
+                                                                         'ahead' if gap < 0 else ''))],
+                       className=cls)
+    mrows = [mrow(f"Top {_rank_short(m)}", m) for m in ms_above[::-1]]
+    if target and target != rank:
+        mrows.append(mrow(f"Rank {target:,} (yours to compare)", target, 'mine'))
+    mrows += [mrow(f"Top {_rank_short(m)}", m, 'below') for m in ms_below]
+    miles = html.Div([
+        html.Div([html.Div([html.H3("Milestones"),
+                            html.P(f"Points held by the manager at each rank right now, against your "
+                                   f"{my_pts:,}." if my_pts is not None else "Points at each rank right now.")])],
+                 className='lab-card-head'),
+        html.Div(html.Table([html.Thead(html.Tr([html.Th('Rank'), html.Th('Points'), html.Th('vs you')])),
+                             html.Tbody(mrows)], className='tp-weeks mr-table'), className='chart-scroll'),
+    ], style=CARD_STYLE) if mrows else None
+
+    # --- Around you
+    arows = []
+    for rk in above + [rank] + below:
         pts = found[rk][0]
-        me = rk == your_rank
-        if pts is None:
-            diff_txt, colour = '\u2014', COLORS['text_light']
-        elif me:
-            diff_txt, colour = 'you', COLORS['primary']
+        me = rk == rank
+        if me:
+            diff, cls = 'you', ''
+        elif pts is None or my_pts is None:
+            diff, cls = '—', ''
         else:
             d = pts - my_pts
-            diff_txt = f"{d:+d} pt{'s' if abs(d) != 1 else ''}" if d else "same points"
-            colour = (COLORS['danger_text'] if d > 0 else COLORS['success_text'] if d < 0
-                      else COLORS['text_light'])
-        places = ('' if me else f"{abs(rk - your_rank):,} {'above' if rk < your_rank else 'below'}")
-        rows.append(html.Tr([
-            html.Td(f"{rk:,}", style={**cell, 'fontWeight': '700' if me else '500'}),
-            html.Td(places, style={**cell, 'color': COLORS['text_light']}),
-            html.Td(f"{pts:,}" if pts is not None else '\u2014', style={**cell, 'fontWeight': '700'}),
-            html.Td(diff_txt, style={**cell, 'color': colour, 'fontWeight': '600'}),
-        ], style={'backgroundColor': '#e6fff2' if me else 'white'}))
-    head = html.Tr([html.Th(h, style={**TABLE_STYLE_HEADER, 'padding': '8px 10px'})
-                    for h in ('Rank', 'From you', 'Points', 'vs you')])
-    ladder = html.Div([
-        html.H3("Around you", style={'color': COLORS['primary'], 'margin': '0 0 6px 0'}),
-        html.P(f"You're on {my_pts:,} points at rank {your_rank:,}. The managers at these ranks right now:",
-               style={'color': COLORS['text_dark'], 'marginBottom': '10px'}),
-        html.Div(html.Table([html.Thead(head), html.Tbody(rows)],
-                            style={'width': '100%', 'borderCollapse': 'collapse', 'fontSize': '14px'}),
-                 style={'overflowX': 'auto'}),
-    ], style={**CARD_STYLE, 'marginBottom': '16px'})
+            diff = f"{d:+d} pt{'s' if abs(d) != 1 else ''}" if d else "same points"
+            cls = 'behind' if d > 0 else 'ahead' if d < 0 else ''
+        arows.append(html.Tr([
+            html.Td(f"{rk:,}", className='num'),
+            html.Td('' if me else f"{abs(rk - rank):,} {'above' if rk < rank else 'below'}"),
+            html.Td(f"{pts:,}" if pts is not None else '—', className='num'),
+            html.Td(diff, className='gap ' + cls),
+        ], className='me' if me else ''))
+    around = html.Div([
+        html.Div([html.Div([html.H3("Around you"),
+                            html.P("The managers at these ranks right now, and how their points compare with yours.")])],
+                 className='lab-card-head'),
+        html.Div(html.Table([html.Thead(html.Tr([html.Th('Rank'), html.Th('From you'), html.Th('Points'),
+                                                 html.Th('vs you')])),
+                             html.Tbody(arows)], className='tp-weeks mr-table'), className='chart-scroll'),
+    ], style=CARD_STYLE)
 
-    # --- Dream rank ---
-    dream = html.Div()
-    if dream_rank and dream_rank != your_rank:
-        d_pts = found[dream_rank][0]
-        if d_pts is None:
-            body = [html.P(f"Couldn't read rank {dream_rank:,} from FPL just now.",
-                           style={'color': COLORS['danger_text'], 'margin': 0})]
-        else:
-            gap = d_pts - my_pts
-            cur = data.get('current_gw') or {}
-            left = max(38 - int(cur.get('id') or 0), 0)
-            if dream_rank < your_rank:
-                if gap > 0:
-                    head_txt = f"{gap:,} point{'s' if gap != 1 else ''} behind rank {dream_rank:,}"
-                    detail = (f"Rank {dream_rank:,} is on {d_pts:,} points; you're on {my_pts:,}. "
-                              + (f"To get there you need to outscore the managers around that rank by "
-                                 f"{gap:,} over the {left} gameweeks left \u2014 {gap / left:.1f} a week."
-                                 if left else ""))
-                else:
-                    head_txt = f"Level on points with rank {dream_rank:,}"
-                    detail = (f"Rank {dream_rank:,} is on {d_pts:,} points, the same as you \u2014 "
-                              f"the places between you are managers tied on your total.")
-            else:
-                head_txt = f"{-gap:,} point{'s' if gap != -1 else ''} ahead of rank {dream_rank:,}"
-                detail = f"Rank {dream_rank:,} is on {d_pts:,} points; you're on {my_pts:,}."
-            body = [html.Div(head_txt, style={'fontSize': '22px', 'fontWeight': '700', 'color': COLORS['primary'],
-                                              'marginBottom': '6px'}),
-                    html.P(detail, style={'color': COLORS['text_dark'], 'margin': 0})]
-        dream = html.Div([html.H3("Dream rank", style={'color': COLORS['primary'], 'margin': '0 0 8px 0'}),
-                          *body], style={**CARD_STYLE, 'marginBottom': '16px'})
-
-    note = html.P("Points and ranks are FPL's overall standings as of its latest update, so they can lag a "
-                  "live gameweek. Managers on the same total share a rank.",
-                  style={'color': COLORS['text_light'], 'fontSize': '13px', 'margin': '0'})
-    return html.Div([dream, ladder, note])
+    note = html.P("Ranks and points are FPL's overall standings as of its latest update, so they can lag a live "
+                  "gameweek. Managers on the same total share a rank.", className='tp-hint')
+    warn = html.P(bad_target, className='tp-hint', style={'color': COLORS['danger_text'], 'marginTop': 0}) \
+        if bad_target else None
+    return html.Div([warn, head, chart, miles, around, note])
 
 
 # DEFCON BONUS
@@ -14476,7 +14568,8 @@ clientside_callback(
 # Team ID: typed once, remembered on this device, filled in everywhere.
 # Every box only feeds its page when a button is pressed, so filling them
 # in never sets anything off.
-TEAM_ID_INPUTS = ['squad-team-id-input', 'tp-team-id', 'cp-team-id', 'dd-team-id', 'pa-team-id', 'rv-my-id']
+TEAM_ID_INPUTS = ['squad-team-id-input', 'tp-team-id', 'cp-team-id', 'dd-team-id', 'pa-team-id', 'rv-my-id',
+                  'mr-team-id']
 clientside_callback(
     """
     function() {
