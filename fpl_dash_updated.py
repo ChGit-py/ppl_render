@@ -7451,6 +7451,16 @@ app.index_string = '''
             .mr-table tr.me td { background: #e6fff2; font-weight: 700; }
             .mr-table tr.mine td { background: #f6f1f8; }
             .mr-table tr.below td { color: var(--muted); }
+            .mr-live { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 2px 0 4px; }
+            .mr-live-num { font-size: 40px; font-weight: 800; color: var(--brand); letter-spacing: -0.02em; line-height: 1; }
+            .mr-live-unit { font-size: 16px; font-weight: 700; color: var(--brand); margin-left: -8px; }
+            .mr-live-left { color: var(--muted); font-size: 14px; }
+            .mr-livetab td.st { white-space: nowrap; font-weight: 600; }
+            .mr-livetab td.st.playing { color: var(--green-ink); }
+            .mr-livetab td.st.to-play { color: var(--muted); }
+            .mr-livetab tr.benched td { color: var(--muted); }
+            .mr-note { font-size: 12px; color: var(--muted); font-weight: 500; }
+            .mr-bon { font-size: 12px; color: var(--muted); font-weight: 500; white-space: nowrap; }
             @media (max-width: 700px) { .mr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
             .tp-weeks .fx { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
             .tp-hint { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
@@ -8458,7 +8468,10 @@ app.layout = html.Div([
                         ], className='tp-field tp-auto'),
                     ], className='tp-controls'),
                 ], style=CARD_STYLE),
-                dcc.Loading(html.Div(id='mr-content'), type='circle', color=COLORS['primary']),
+                dcc.Loading(html.Div(id='mr-spin'), type='circle', color=COLORS['primary']),
+                html.Div(id='mr-content'),
+                dcc.Interval(id='mr-tick', interval=2 * 60 * 1000, n_intervals=0),
+                dcc.Store(id='mr-tick-ok'),
             ]),
 
             # DEFCON BONUS PAGE
@@ -10826,6 +10839,24 @@ clientside_callback(
 )
 
 
+# My Rank's auto-refresh only goes to the server while that page is open
+# and the browser tab is in view.
+clientside_callback(
+    """
+    function(n, active) {
+        if (active !== 'my-rank' || document.visibilityState !== 'visible') {
+            return window.dash_clientside.no_update;
+        }
+        return n;
+    }
+    """,
+    Output('mr-tick-ok', 'data'),
+    Input('mr-tick', 'n_intervals'),
+    State('active-page', 'data'),
+    prevent_initial_call=True
+)
+
+
 # --- Read saved page from localStorage on load ---
 clientside_callback(
     """
@@ -11361,14 +11392,194 @@ def _rank_chart(rows):
     return dcc.Graph(figure=fig, config={'displayModeBar': False}, style={'height': '300px'})
 
 
+def fetch_event_live(ev):
+    """{element id: live stats} for a gameweek, straight from FPL's live feed."""
+    r = requests.get(f"{FPL_BASE_URL}/event/{int(ev)}/live/", timeout=15)
+    r.raise_for_status()
+    return {int(e['id']): (e.get('stats') or {}) for e in (r.json() or {}).get('elements') or []}
+
+
+def fetch_event_fixtures(ev):
+    """This gameweek's fixtures, fresh (the app's copy can be hours old)."""
+    r = requests.get(f"{FPL_BASE_URL}/fixtures/", params={'event': int(ev)}, timeout=15)
+    r.raise_for_status()
+    return [f for f in (r.json() or []) if f.get('event') == int(ev)]
+
+
+def provisional_bonus(fixtures):
+    """{element id: bonus} from each started match's BPS standings, for
+    matches whose bonus FPL hasn't added yet. FPL's tie rules: tied players
+    share the higher award and the next award is skipped."""
+    out = {}
+    for f in fixtures:
+        if not f.get('started'):
+            continue
+        stats = {s.get('identifier'): s for s in f.get('stats') or []}
+        bon = stats.get('bonus') or {}
+        if bon.get('h') or bon.get('a'):
+            continue          # confirmed: already inside the players' live totals
+        bps = (stats.get('bps') or {})
+        table = sorted(((int(x['value']), int(x['element'])) for side in ('h', 'a')
+                        for x in bps.get(side) or []), reverse=True)
+        i = 0
+        while i < len(table) and i < 3:
+            j = i
+            while j < len(table) and table[j][0] == table[i][0]:
+                j += 1
+            for _, el in table[i:j]:
+                out[el] = out.get(el, 0) + (3 - i)
+            i = j
+    return out
+
+
+def live_gw_points(picks_data, live, fixtures, elements):
+    """Your gameweek score from the live feed: provisional bonus, auto-subs
+    (FPL's formation rules), captaincy passing to the vice, chips and hits.
+    `elements` is bootstrap's element list. Returns a dict, or None."""
+    picks = sorted((picks_data or {}).get('picks') or [], key=lambda p: p['position'])
+    if len(picks) < 15:
+        return None
+    meta = {int(e['id']): e for e in elements or []}
+    chip = (picks_data or {}).get('active_chip')
+    hits = int(((picks_data or {}).get('entry_history') or {}).get('event_transfers_cost') or 0)
+    bonus = provisional_bonus(fixtures)
+    by_team = {}
+    for f in fixtures:
+        for t in (f.get('team_h'), f.get('team_a')):
+            by_team.setdefault(t, []).append(f)
+
+    def status(team):
+        fx = by_team.get(team) or []
+        if not fx:
+            return 'blank'
+        if all(f.get('finished') or f.get('finished_provisional') for f in fx):
+            return 'done'
+        return 'playing' if any(f.get('started') for f in fx) else 'to play'
+
+    rows = []
+    for pk in picks:
+        el = int(pk['element'])
+        m = meta.get(el, {})
+        st = live.get(el, {})
+        rows.append({'id': el, 'name': m.get('web_name', str(el)), 'type': int(m.get('element_type') or 0),
+                     'slot': int(pk['position']), 'mult': int(pk.get('multiplier') or 0),
+                     'cap': bool(pk.get('is_captain')), 'vice': bool(pk.get('is_vice_captain')),
+                     'mins': int(st.get('minutes') or 0), 'pts': int(st.get('total_points') or 0),
+                     'bonus': bonus.get(el, 0), 'status': status(m.get('team')), 'note': ''})
+    xi, bench = rows[:11], rows[11:]
+    out_of_it = lambda r: r['mins'] == 0 and r['status'] in ('done', 'blank')
+
+    if chip != 'bboost':
+        def valid(team):
+            n = {t: sum(1 for r in team if r['type'] == t) for t in (1, 2, 3, 4)}
+            return n[1] == 1 and n[2] >= 3 and n[3] >= 2 and n[4] >= 1
+        used = set()
+        for k, s_ in enumerate(xi):
+            if not out_of_it(s_):
+                continue
+            for b in bench:
+                if b['slot'] in used or b['mins'] == 0:
+                    continue
+                if (s_['type'] == 1) != (b['type'] == 1):
+                    continue          # keepers only swap with keepers
+                trial = xi[:k] + [b] + xi[k + 1:]
+                if valid(trial):
+                    used.add(b['slot'])
+                    b['mult'], b['note'] = 1, f"on for {s_['name']}"
+                    s_['note'] = f"off for {b['name']}"
+                    xi = trial
+                    break
+        cap = next((r for r in rows if r['cap']), None)
+        vice = next((r for r in rows if r['vice']), None)
+        if cap and vice and out_of_it(cap) and vice['mins'] > 0 and vice in xi:
+            vice['mult'], vice['note'] = cap['mult'], (vice['note'] + '; ' if vice['note'] else '') + 'captain (vice)'
+            cap['mult'] = 0
+        counted = {r['slot'] for r in xi}
+        for r in rows:
+            if r['slot'] not in counted:
+                r['mult'] = 0
+    for r in rows:
+        r['live'] = r['pts'] + r['bonus']
+    total = sum(r['live'] * r['mult'] for r in rows) - hits
+    return {'total': total, 'hits': hits, 'chip': chip, 'rows': rows,
+            'prov_bonus': sum(r['bonus'] * r['mult'] for r in rows),
+            'to_play': sum(1 for r in rows if r['mult'] and r['status'] == 'to play'),
+            'playing': sum(1 for r in rows if r['mult'] and r['status'] == 'playing'),
+            'all_done': bool(fixtures) and all(f.get('finished') for f in fixtures)}
+
+
+def _live_card(lv, ev, official):
+    """The 'Live gameweek' card on My Rank."""
+    label = {'playing': 'Playing', 'to play': 'To play', 'done': 'Done', 'blank': 'No game'}
+    trs = []
+    for r in sorted(lv['rows'], key=lambda r: (r['mult'] == 0, r['slot'])):
+        tag = (' (C)' if r['cap'] else ' (V)' if r['vice'] else '')
+        mult = f" ×{r['mult']}" if r['mult'] > 1 else ''
+        pts = html.Span([f"{r['live'] * max(r['mult'], 1) if r['mult'] else r['live']}",
+                         html.Span(f" incl. {r['bonus']} provisional bonus" if r['bonus'] else '', className='mr-bon')])
+        trs.append(html.Tr([
+            html.Td([r['name'] + tag + mult, html.Div(r['note'], className='mr-note') if r['note'] else None]),
+            html.Td(label[r['status']], className='st ' + r['status'].replace(' ', '-')),
+            html.Td(str(r['mins']), className='num'),
+            html.Td(pts, className='num'),
+        ], className='benched' if not r['mult'] else ''))
+    bits = []
+    if official is not None and official != lv['total']:
+        bits.append(f"FPL's official figure: {official}")
+    if lv['prov_bonus']:
+        bits.append(f"includes {lv['prov_bonus']} provisional bonus")
+    if lv['hits']:
+        bits.append(f"−{lv['hits']} for transfers")
+    if lv['chip']:
+        bits.append({'bboost': 'Bench Boost', '3xc': 'Triple Captain', 'freehit': 'Free Hit',
+                     'wildcard': 'Wildcard'}.get(lv['chip'], lv['chip']) + ' active')
+    left = []
+    if lv['playing']:
+        left.append(f"{lv['playing']} playing now")
+    if lv['to_play']:
+        left.append(f"{lv['to_play']} still to play")
+    return html.Div([
+        html.Div([html.Div([html.H3(f"Live GW{ev}"),
+                            html.P("Worked out from FPL's live match data: points as they happen, bonus from "
+                                   "each match's bonus-point standings until FPL confirms it, and auto-subs "
+                                   "once a starter's match is over.")])], className='lab-card-head'),
+        html.Div([html.Span(str(lv['total']), className='mr-live-num'),
+                  html.Span(" pts", className='mr-live-unit'),
+                  html.Span(" | ".join(left) if left else "all your matches are over", className='mr-live-left')],
+                 className='mr-live'),
+        html.P(" | ".join(bits), className='cp-meta') if bits else None,
+        html.Div(html.Table([html.Thead(html.Tr([html.Th('Player'), html.Th('Match'), html.Th('Mins'),
+                                                 html.Th('Pts')])),
+                             html.Tbody(trs)], className='tp-weeks mr-table mr-livetab'), className='chart-scroll'),
+    ], style=CARD_STYLE)
+
+
 @callback(
-    Output('mr-content', 'children'),
+    [Output('mr-content', 'children'), Output('mr-spin', 'children')],
     [Input('visit-my-rank', 'data'), Input('mr-go', 'n_clicks'),
      Input('mr-team-id', 'value'), Input('mr-target', 'value')],
     prevent_initial_call=True
 )
-def render_my_rank(visit, _n, team_id, target):
+def load_my_rank(visit, _n, team_id, target):
     _need_visit(visit)
+    return render_my_rank(team_id, target), None
+
+
+@callback(
+    Output('mr-content', 'children', allow_duplicate=True),
+    Input('mr-tick-ok', 'data'),
+    [State('mr-team-id', 'value'), State('mr-target', 'value')],
+    prevent_initial_call=True
+)
+def refresh_my_rank(_tick, team_id, target):
+    """Quiet refresh every couple of minutes while My Rank is open (no
+    spinner, the page just updates)."""
+    if not team_id:
+        raise PreventUpdate
+    return render_my_rank(team_id, target)
+
+
+def render_my_rank(team_id, target):
     if not team_id:
         return html.P("Enter your FPL team ID above. It's the number in your team's web address, and "
                       "it's remembered across pages.", className='tp-hint', style={'textAlign': 'center'})
@@ -11379,6 +11590,7 @@ def render_my_rank(visit, _n, team_id, target):
     with ThreadPoolExecutor(max_workers=2) as ex:
         f_entry, f_hist = ex.submit(fetch_team_entry, team_id), ex.submit(fetch_entry_history, team_id)
         entry, history = f_entry.result(), f_hist.result()
+    checked = datetime.now(ZoneInfo('Europe/London')).strftime('%H:%M')
     if not entry:
         return html.P("Couldn't load that team from FPL. Check the team ID, or try again shortly.",
                       style={'color': COLORS['danger_text']})
@@ -11452,6 +11664,21 @@ def render_my_rank(visit, _n, team_id, target):
                             f"Best rank {best['overall_rank']:,} (GW{best['event']})" if best else ""))
     head = html.Div(tiles, className='tile-grid mr-tiles')
 
+    # --- Live gameweek (only while it's still being played)
+    live_card = None
+    if ev:
+        try:
+            with ThreadPoolExecutor(max_workers=3) as ex:
+                f_p, f_l, f_f = (ex.submit(fetch_team_picks, team_id, ev), ex.submit(fetch_event_live, ev),
+                                 ex.submit(fetch_event_fixtures, ev))
+                picks_now, live, fx = f_p.result(), f_l.result(), f_f.result()
+            lv = live_gw_points(picks_now, live, fx, (data.get('bootstrap_data') or {}).get('elements'))
+            if lv and not lv['all_done']:
+                live_card = _live_card(lv, ev, gw_pts)
+        except Exception as e:
+            print(f"  My Rank: live points failed: {e}")
+            live_card = html.P("Live points aren't available from FPL just now.", className='tp-hint')
+
     # --- Rank over the season
     chart = None
     if len(rows) >= 2:
@@ -11515,11 +11742,12 @@ def render_my_rank(visit, _n, team_id, target):
                              html.Tbody(arows)], className='tp-weeks mr-table'), className='chart-scroll'),
     ], style=CARD_STYLE)
 
-    note = html.P("Ranks and points are FPL's overall standings as of its latest update, so they can lag a live "
-                  "gameweek. Managers on the same total share a rank.", className='tp-hint')
+    note = html.P(f"Checked at {checked}; this page checks again every 2 minutes while it's open. Ranks and "
+                  "points are FPL's overall standings as of its latest update, which FPL recalculates every so "
+                  "often during a gameweek. Managers on the same total share a rank.", className='tp-hint')
     warn = html.P(bad_target, className='tp-hint', style={'color': COLORS['danger_text'], 'marginTop': 0}) \
         if bad_target else None
-    return html.Div([warn, head, chart, miles, around, note])
+    return html.Div([warn, head, live_card, chart, miles, around, note])
 
 
 # DEFCON BONUS
