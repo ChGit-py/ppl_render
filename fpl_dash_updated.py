@@ -2282,8 +2282,9 @@ def _custom_fdr_from_ratings(fixtures, teams_df, anchor_gw, num_gameweeks, ratin
 # scoring rates span about 2x) and can ship as all zeros, which leaves the
 # team models running on a few weeks of form. These ratings are fitted from
 # expected goals instead: this season's match-by-match xG (the keeper-built
-# ledger, actual goals where a match is missing) plus last season's Understat
-# xG, with recent matches counting more.
+# ledger, actual goals where a match is missing), with recent matches counting
+# more. Last season's Understat xG can be added (RATING_LAST_SEASON_WEIGHT) but
+# is off by default.
 #
 #   log(expected goals) = season level + home advantage (home side only)
 #                         + attacker's attack + defender's defence
@@ -2292,9 +2293,9 @@ def _custom_fdr_from_ratings(fixtures, teams_df, anchor_gw, num_gameweeks, ratin
 # difficulty (1-5) its opponents are given, which FPL publishes even when
 # its strength ratings are blank — held with the weight of
 # RATING_PRIOR_MATCHES matches, so a handful of games can't produce extreme
-# ratings. Promoted sides (no Premier League data last season) hold their
-# starting point twice as firmly, and fall back to a typical promoted team
-# if FPL's difficulties are missing.
+# ratings. When last season is switched on, promoted sides (no Premier League
+# data last season) hold their starting point twice as firmly, and fall back
+# to a typical promoted team if FPL's difficulties are missing.
 #
 # Tested on a full-season replay of 2025/26 (740 team-fixtures, each rated
 # only from matches before it): better than FPL's strength ratings + form on
@@ -2302,7 +2303,9 @@ def _custom_fdr_from_ratings(fixtures, teams_df, anchor_gw, num_gameweeks, ratin
 # these ratings is well calibrated; a wider "uncertain rate" version
 # over-predicted clean sheets and was dropped.
 RATING_HALF_LIFE_DAYS = float(os.environ.get('FPL_RATING_HALF_LIFE_DAYS', '150'))
-RATING_LAST_SEASON_WEIGHT = float(os.environ.get('FPL_RATING_LAST_SEASON_WEIGHT', '0.5'))
+# Last season is left out by default (0): ratings come from this season's xG,
+# FPL's own strength view and bookmaker prices only. Set above 0 to bring it back.
+RATING_LAST_SEASON_WEIGHT = float(os.environ.get('FPL_RATING_LAST_SEASON_WEIGHT', '0'))
 RATING_PRIOR_MATCHES = float(os.environ.get('FPL_RATING_PRIOR_MATCHES', '8'))
 # One FDR step in a team's rating ~ this much on the log scale of goals
 # (the old difficulty fallback moved expected goals ~25% per step).
@@ -2592,7 +2595,7 @@ def compute_team_ratings(fixtures_data, teams_df, xg_ledger=None):
     """Live ratings: this season's ledger + last season's Understat xG +
     stored bookmaker prices. Returns (ratings or None, records) — records
     are kept for the backtest."""
-    last = load_last_season_team_xg()
+    last = load_last_season_team_xg() if RATING_LAST_SEASON_WEIGHT > 0 else None
     records = build_team_match_records(fixtures_data, xg_ledger, last, teams_df)
     records += load_market_records(fixtures_data, teams_df)
     try:
@@ -12673,7 +12676,8 @@ def _outlook_why(row, gw, fx, view, fmt, ratings, names, id_by_short, season_gx,
             own = float(np.exp(ratings['att'].get(tid, 0.0)))
             lines.append(f"{team} attack \u00d7{own:.2f} ({_rating_word(own, 'attack')})")
         n_mkt = (ratings.get('n_market_upcoming') or 0) + (ratings.get('n_market_past') or 0)
-        lines.append("  (\u00d71.00 = league average, from xG this season + last"
+        lines.append("  (\u00d71.00 = league average, from xG this season"
+                     + (" + last" if ratings.get('n_last') else "")
                      + (" and bookmaker prices" if n_mkt else "") + ")")
     lines += _goals_vs_xg_line(team, season_gx.get(tid), view)
     return '<br>'.join(lines)
