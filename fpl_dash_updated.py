@@ -11397,6 +11397,17 @@ def _pts_gap(gap):
     return "level on points"
 
 
+def _rank_axis_range(best, worst, log):
+    """Reversed y range (better ranks at the top) with room above the best
+    point for its label and a little below the worst."""
+    if log:
+        lo, hi = np.log10(max(best, 1)), np.log10(max(worst, 1))
+        pad = max(hi - lo, 0.2)
+        return [hi + pad * 0.06, lo - pad * 0.16]
+    pad = max(worst - best, 1)
+    return [worst + pad * 0.06, max(best - pad * 0.16, 0)]
+
+
 def _rank_chart(rows):
     """Overall rank each gameweek (better ranks plot higher), best one marked."""
     xs = [r['event'] for r in rows]
@@ -11408,17 +11419,22 @@ def _rank_chart(rows):
         customdata=[[r.get('points', 0), r.get('rank') or 0, r.get('total_points', 0)] for r in rows],
         hovertemplate=('GW%{x}: overall rank %{y:,}<br>%{customdata[0]} pts that week '
                        '(GW rank %{customdata[1]:,})<br>%{customdata[2]:,} total<extra></extra>')))
+    # Label above the best point, nudged inwards at either end, and allowed to
+    # draw into the margin so it is never clipped
+    pos = ('top right' if best['event'] == xs[0] else 'top left' if best['event'] == xs[-1]
+           else 'top center')
     fig.add_trace(go.Scatter(x=[best['event']], y=[best['overall_rank']], mode='markers+text',
                              marker=dict(size=13, color='#00c46a', line=dict(width=2, color='white')),
-                             text=[f"Best {best['overall_rank']:,}"], textposition='top center',
-                             textfont=dict(color='#0a7d47', size=12), hoverinfo='skip'))
+                             text=[f"Best {best['overall_rank']:,}"], textposition=pos,
+                             textfont=dict(color='#0a7d47', size=12), hoverinfo='skip', cliponaxis=False))
     spread = max(ys) / max(min(ys), 1)
     fig.update_layout(
-        template='plotly_white', height=300, margin=dict(l=10, r=10, t=30, b=30), showlegend=False,
+        template='plotly_white', height=300, margin=dict(l=10, r=10, t=44, b=30), showlegend=False,
         font=dict(family=FONT_FAMILY),
-        xaxis=dict(title=None, dtick=1 if len(xs) <= 20 else 2, tickprefix='GW', fixedrange=True),
-        yaxis=dict(autorange='reversed', type='log' if spread > 4 else 'linear', tickformat=',d',
-                   fixedrange=True, title=None))
+        xaxis=dict(title=None, dtick=1 if len(xs) <= 20 else 2, tickprefix='GW', fixedrange=True,
+                   range=[xs[0] - 0.5, xs[-1] + 0.5]),
+        yaxis=dict(type='log' if spread > 4 else 'linear', tickformat=',d', fixedrange=True, title=None,
+                   range=_rank_axis_range(min(ys), max(ys), spread > 4)))
     return dcc.Graph(figure=fig, config={'displayModeBar': False}, style={'height': '300px'})
 
 
