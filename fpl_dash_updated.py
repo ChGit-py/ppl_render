@@ -1569,14 +1569,20 @@ def _shrink_per90(obs90, minutes, prior90, k=None):
     return ((obs.fillna(pri) * mins + pri * k) / (mins + k)).fillna(pri)
 
 
-# Players with no usable last season (new to the league, or under 900
-# minutes) start from what their PRICE says players like them produce:
-# a per-position straight line of last-season xG/90 (xA/90) on price, fitted
-# on the players who do have last-season numbers. FPL's price is its own
+# Players without an individual starting point start from what their PRICE
+# says players like them produce: a per-position straight line of xG/90
+# (xA/90) on price, fitted on this season's players with enough minutes (or,
+# when PLAYER_LAST_SEASON_PRIOR is on, on last season's numbers). FPL's price is its own
 # pre-season judgement of a player, so a £9m signing no longer starts at the
 # same prior as a £4.5m backup. Set FPL_PRICE_PRIOR=0 to use the plain
 # position average instead.
 PRICE_PRIOR = os.environ.get('FPL_PRICE_PRIOR', '1') != '0'
+# Each player's own last-season per-90s as his starting point. Off by default
+# (this season's data only); FPL_PLAYER_LAST_SEASON_PRIOR=1 brings it back.
+# With it off, the price line above is fitted on THIS season's per-90s, from
+# players with enough minutes (PRICE_FIT_MINS, scaled down early on).
+PLAYER_LAST_SEASON_PRIOR = os.environ.get('FPL_PLAYER_LAST_SEASON_PRIOR', '0') != '0'
+PRICE_FIT_MINS = 450
 
 
 def _price_prior_per90(df, ind_prior, fallback):
@@ -1691,9 +1697,10 @@ def compute_expected_points(df, gw_elapsed=38, priors=None, components_out=None)
     probability, built strictly from data already in the frame.
 
     SHRINKAGE (v2): every attacking per-90 rate is shrunk toward a prior
-    before use — the player's OWN last-season per-90s when available (900+
-    minutes last season, harvested from the same element-summary calls Phase
-    2 already makes), otherwise the pooled position-level rate. Weighting is
+    before use — by default what this season's players at his position and
+    price produce (see PRICE_PRIOR), falling back to the pooled position-level
+    rate; the player's own last-season per-90s only when
+    PLAYER_LAST_SEASON_PRIOR is on. Weighting is
     minutes-proportional (k=450), so early-season projections stop being
     one-game extrapolations and the shrinkage fades to nothing by
     mid-season automatically. Defensive rates (CS, GC) shrink toward
@@ -1731,10 +1738,17 @@ def compute_expected_points(df, gw_elapsed=38, priors=None, components_out=None)
         if 'id' in df.columns else pd.Series(np.nan, index=idx)
     ind_xa90 = df['id'].map(lambda i: (priors.get(i) or {}).get('xa90')) \
         if 'id' in df.columns else pd.Series(np.nan, index=idx)
-    prior_xg90 = pd.to_numeric(ind_xg90, errors='coerce').fillna(
-        _price_prior_per90(df, ind_xg90, pos_xg90))
-    prior_xa90 = pd.to_numeric(ind_xa90, errors='coerce').fillna(
-        _price_prior_per90(df, ind_xa90, pos_xa90))
+    ind_xg90 = pd.to_numeric(ind_xg90, errors='coerce')
+    ind_xa90 = pd.to_numeric(ind_xa90, errors='coerce')
+    if ind_xg90.notna().any():
+        fit_xg, fit_xa = ind_xg90, ind_xa90
+    else:
+        # This season only: fit the price line on players with enough minutes
+        # to have a meaningful rate (fewer needed in the opening weeks)
+        enough = mins_raw >= max(180, min(PRICE_FIT_MINS, 60 * max(int(gw_elapsed), 1)))
+        fit_xg, fit_xa = n('xg_per_90').where(enough), n('xa_per_90').where(enough)
+    prior_xg90 = ind_xg90.fillna(_price_prior_per90(df, fit_xg, pos_xg90))
+    prior_xa90 = ind_xa90.fillna(_price_prior_per90(df, fit_xa, pos_xa90))
 
     xg90s = _shrink_per90(n('xg_per_90'), mins_raw, prior_xg90)
 
@@ -6641,10 +6655,11 @@ def refresh_heavy_data():
             consistency_players, consistency_thresholds, keep_history=captain_candidates)
         _kept_histories = {pid: v.pop('_history') for pid, v in consistency_data.items()
                            if v.get('_history')}
-        print(f"  Retrieved data for {len(consistency_data)} players "
-              f"(+ last-season priors for {len(season_priors)})")
+        print(f"  Retrieved data for {len(consistency_data)} players"
+              + (f" (+ last-season priors for {len(season_priors)})" if PLAYER_LAST_SEASON_PRIOR
+                 else " (last-season priors off)"))
         with DATA_LOCK:
-            DATA['last_season_priors'] = season_priors
+            DATA['last_season_priors'] = season_priors if PLAYER_LAST_SEASON_PRIOR else {}
 
         df_active['qualifying_games'] = df_active['id'].map(
             lambda x: consistency_data.get(x, {}).get('qualifying_games'))

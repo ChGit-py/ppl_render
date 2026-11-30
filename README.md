@@ -192,7 +192,7 @@ These change how the projections are calculated. Leave them alone unless you've 
 | `FPL_FDR_RATIO` | `1.18` |
 | `FPL_RATING_FDR_SCALE` | `0.2` |
 | `FPL_RATING_HALF_LIFE_DAYS` | `150` |
-| `FPL_RATING_LAST_SEASON_WEIGHT` | `0.5` |
+| `FPL_RATING_LAST_SEASON_WEIGHT` | `0` (last season off; e.g. `0.5` to include it) |
 | `FPL_RATING_PRIOR_MATCHES` | `8` |
 | `FPL_MARKET_RATING_PAST` | `2` |
 | `FPL_MARKET_RATING_UPCOMING` | `6` |
@@ -208,6 +208,7 @@ These change how the projections are calculated. Leave them alone unless you've 
 | `FPL_PLANNER_FT_VALUE` | `1.5` |
 | `FPL_PRICE_LIKELY_PCT` | `95` |
 | `FPL_PRICE_PRIOR` | `1` |
+| `FPL_PLAYER_LAST_SEASON_PRIOR` | `0` (players start from this season's data; `1` uses their last-season per-90s) |
 | `FPL_BACKTEST_BUDGET` | `45` |
 | `FPL_BACKTEST_CHUNK` | `120` |
 | `FPL_BACKTEST_MIN_MINS` | `90` |
