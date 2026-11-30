@@ -4399,6 +4399,12 @@ def _spearman(x, y):
     return None if pd.isna(v) else round(float(v), 3)
 
 
+# "Catching hauls": how many 10+ point scores were among each side's top
+# HAUL_TOP_N projections, set before the deadline.
+HAUL_PTS = 10
+HAUL_TOP_N = 20
+
+
 def score_model_vs_fpl(pred_logs, actuals, names):
     """Both projections against what happened, per finished gameweek and
     overall. Players are those with both projections and a result."""
@@ -4426,6 +4432,14 @@ def score_model_vs_fpl(pred_logs, actuals, names):
              'top10_model': round(float(A[top_m].mean()), 2), 'top10_fpl': round(float(A[top_f].mean()), 2),
              'cap_model': names.get(int(pid_[cap_m]), f"#{int(pid_[cap_m])}"), 'cap_model_pts': int(A[cap_m]),
              'cap_fpl': names.get(int(pid_[cap_f]), f"#{int(pid_[cap_f])}"), 'cap_fpl_pts': int(A[cap_f])}
+        haul = A >= HAUL_PTS
+        top20_m, top20_f = np.argsort(-P, kind='stable')[:HAUL_TOP_N], np.argsort(-F, kind='stable')[:HAUL_TOP_N]
+        nm = lambda k: names.get(int(pid_[k]), f"#{int(pid_[k])}")
+        g.update({'hauls': int(haul.sum()),
+                  'hauls_model': int(haul[top20_m].sum()), 'hauls_fpl': int(haul[top20_f].sum()),
+                  'hauls_chance': round(float(haul.sum()) * min(HAUL_TOP_N, len(A)) / len(A), 2),
+                  'haul_names_model': [f"{nm(k)} ({int(A[k])})" for k in top20_m if haul[k]],
+                  'haul_names_fpl': [f"{nm(k)} ({int(A[k])})" for k in top20_f if haul[k]]})
         g['winner'] = ('model' if g['rmse_model'] < g['rmse_fpl'] else
                        'fpl' if g['rmse_fpl'] < g['rmse_model'] else 'tie')
         per_gw.append(g)
@@ -4445,7 +4459,11 @@ def score_model_vs_fpl(pred_logs, actuals, names):
             'cap_model_pts': int(sum(g['cap_model_pts'] for g in per_gw)),
             'cap_fpl_pts': int(sum(g['cap_fpl_pts'] for g in per_gw)),
             'won_model': sum(g['winner'] == 'model' for g in per_gw),
-            'won_fpl': sum(g['winner'] == 'fpl' for g in per_gw)}
+            'won_fpl': sum(g['winner'] == 'fpl' for g in per_gw),
+            'hauls': sum(g['hauls'] for g in per_gw),
+            'hauls_model': sum(g['hauls_model'] for g in per_gw),
+            'hauls_fpl': sum(g['hauls_fpl'] for g in per_gw),
+            'hauls_chance': round(sum(g['hauls_chance'] for g in per_gw), 1)}
 
 
 def record_predictions(df_active, bootstrap_data, target_gw):
@@ -7469,6 +7487,9 @@ app.index_string = '''
             .mr-table tr.me td { background: #e6fff2; font-weight: 700; }
             .mr-table tr.mine td { background: #f6f1f8; }
             .mr-table tr.below td { color: var(--muted); }
+            .haul-row { margin: 4px 0 14px; }
+            .haul-table td { vertical-align: top; }
+            .haul-names { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-top: 2px; }
 
             @media (max-width: 700px) { .mr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
             .tp-weeks .fx { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
@@ -13322,10 +13343,53 @@ def render_lab_scoreboard(page, chosen):
         ], className='lab-how'),
     ], style=CARD_STYLE)
 
+    hauls = _lab_hauls_card(b, per)
+
     gws = [g['gw'] for g in per]
     value = chosen if chosen in gws else gws[-1]
     options = [{'label': f"Gameweek {g}", 'value': g} for g in reversed(gws)]
-    return html.Div([verdict, tiles, chart, gw_table]), options, value, {'display': 'block'}
+    return html.Div([verdict, tiles, hauls, chart, gw_table]), options, value, {'display': 'block'}
+
+
+def _lab_hauls_card(b, per):
+    """'Catching hauls': 10+ point scores among each side's top 20 picks."""
+    if 'hauls' not in b:
+        return None
+    n = b['gws']
+    m, f, total, chance = b['hauls_model'], b['hauls_fpl'], b['hauls'], b['hauls_chance']
+    def big(label, val, win):
+        return html.Div([html.Div(label, className='vs-who'), html.Div(str(val), className='vs-num')],
+                        className='vs-side win' if win else 'vs-side')
+    head = html.Div([
+        big('Model', m, m > f), big('FPL xP', f, f > m),
+        html.Div([html.Div('By chance', className='vs-who'), html.Div(f"{chance:.1f}", className='vs-num')],
+                 className='vs-side'),
+    ], className='vs-row haul-row')
+    rows = []
+    for g in reversed(per):
+        if 'hauls' not in g:
+            continue
+        rows.append(html.Tr([
+            html.Td(f"GW{g['gw']}", className='num'),
+            html.Td(str(g['hauls']), className='num'),
+            html.Td([html.B(str(g['hauls_model'])),
+                     html.Div(', '.join(g['haul_names_model']), className='haul-names') if g['haul_names_model'] else None],
+                    className='win' if g['hauls_model'] > g['hauls_fpl'] else ''),
+            html.Td([html.B(str(g['hauls_fpl'])),
+                     html.Div(', '.join(g['haul_names_fpl']), className='haul-names') if g['haul_names_fpl'] else None],
+                    className='win' if g['hauls_fpl'] > g['hauls_model'] else ''),
+        ]))
+    return html.Div([
+        html.Div([html.Div([html.H3("Catching hauls"),
+                            html.P(f"Of the {total} scores of {HAUL_PTS}+ points in {n} gameweek{'s' if n != 1 else ''}, "
+                                   f"how many were among each one's top {HAUL_TOP_N} picks before the deadline. "
+                                   f"'By chance' is what {HAUL_TOP_N} players picked at random would have caught.")])],
+                 className='lab-card-head'),
+        head,
+        html.Div(html.Table([html.Thead(html.Tr([html.Th('GW'), html.Th(f'Hauls ({HAUL_PTS}+)'),
+                                                 html.Th(f'Model top {HAUL_TOP_N}'), html.Th(f'FPL top {HAUL_TOP_N}')])),
+                             html.Tbody(rows)], className='tp-weeks haul-table'), className='chart-scroll'),
+    ], style=CARD_STYLE)
 
 
 @callback(
