@@ -7,7 +7,7 @@ import requests
 import pandas as pd
 import numpy as np
 import dash
-from dash import Dash, html, dcc, dash_table, callback, Output, Input, State, ctx, clientside_callback, ALL
+from dash import Dash, html, dcc, dash_table, callback, Output, Input, State, ctx, clientside_callback, ALL, no_update
 from dash.exceptions import PreventUpdate
 import plotly.express as px
 import plotly.graph_objects as go
@@ -537,14 +537,112 @@ def fetch_team_entry(team_id):
 
 
 def fetch_team_picks(team_id, gw):
-    """Fetch a manager's 15 picks for a specific gameweek."""
+    """Fetch a manager's 15 picks for a specific gameweek. Inside a page
+    callback wrapped with `with_pending`, the manager's own not-yet-public
+    transfers and captain for the coming gameweek are applied on top."""
     try:
         response = requests.get(f"{FPL_BASE_URL}/entry/{team_id}/event/{gw}/picks/", timeout=10)
         response.raise_for_status()
-        return response.json()
+        data = response.json()
     except Exception as e:
         print(f"Error fetching picks for team {team_id}, GW {gw}: {e}")
         return None
+    pending = _pending_for(team_id)
+    if pending and int(gw) == int((DATA.get('current_gw') or {}).get('id') or -1):
+        data = apply_pending_picks(data, pending)
+    return data
+
+
+# --- This week's transfers -----------------------------------------------------
+# FPL hides a manager's transfers and captain for the coming gameweek until
+# its deadline, so public data shows the team as it stood at the last one.
+# The manager can enter what they've done on My Squad; it's kept in their
+# browser (the 'pending-transfers' store) and applied wherever a page loads
+# their team, until the deadline passes. Pages opt in with @with_pending and
+# a final State('pending-transfers', 'data').
+import functools
+import threading as _threading
+_PENDING_TLS = _threading.local()
+
+
+def with_pending(fn):
+    """Callback decorator: the last argument is the pending-transfers store;
+    it's made visible to fetch_team_picks for the length of the call."""
+    @functools.wraps(fn)
+    def wrapper(*args):
+        *rest, pending = args
+        _PENDING_TLS.value = pending
+        try:
+            return fn(*rest)
+        finally:
+            _PENDING_TLS.value = None
+    return wrapper
+
+
+def pending_is_live(p):
+    """Entered for the gameweek still to come, and that deadline not passed."""
+    if not p or not (p.get('moves') or p.get('captain')):
+        return False
+    nxt = DATA.get('next_gw_num')
+    cur = (DATA.get('current_gw') or {}).get('id')
+    return bool(nxt) and p.get('gw') == nxt and (cur is None or int(cur) == int(nxt) - 1)
+
+
+def _pending_for(team_id):
+    p = getattr(_PENDING_TLS, 'value', None)
+    try:
+        return p if pending_is_live(p) and int(p.get('team_id') or 0) == int(team_id) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def apply_pending_picks(picks_data, pending):
+    """The squad for the coming gameweek: each pending move swaps the player
+    in the same slot, last week's chip and multipliers are reset (captain x2),
+    the chosen captain is applied and the bank moves by current prices."""
+    import copy
+    d = copy.deepcopy(picks_data)
+    picks = d.get('picks') or []
+    df_all = DATA.get('df')
+    price = (dict(zip(df_all['id'].astype(int), df_all['price'].astype(float)))
+             if df_all is not None and not df_all.empty else {})
+    done, spend = 0, 0.0
+    for out_id, in_id in pending.get('moves') or []:
+        pk = next((q for q in picks if int(q['element']) == int(out_id)), None)
+        if pk is None or any(int(q['element']) == int(in_id) for q in picks):
+            continue
+        pk['element'] = int(in_id)
+        spend += price.get(int(in_id), 0.0) - price.get(int(out_id), 0.0)
+        done += 1
+    cap = next((q for q in picks if q.get('is_captain')), None)
+    want = pending.get('captain')
+    if want and any(int(q['element']) == int(want) for q in picks):
+        for q in picks:
+            if int(q['element']) == int(want):
+                if q.get('is_vice_captain') and cap is not None:
+                    cap['is_vice_captain'] = True
+                q['is_captain'], q['is_vice_captain'] = True, False
+            elif q.get('is_captain'):
+                q['is_captain'] = False
+    for q in picks:
+        q['multiplier'] = (2 if q.get('is_captain') else 1) if int(q.get('position', 99)) <= 11 else 0
+    d['active_chip'] = None
+    eh = d.setdefault('entry_history', {}) or {}
+    if eh.get('bank') is not None:
+        eh['bank'] = int(round(float(eh['bank']) - spend * 10))
+    d['_pending'] = {'moves': done, 'captain': bool(want), 'gw': pending.get('gw')}
+    return d
+
+
+def pending_note_for(team_id):
+    """One line saying the team shown includes the user's own changes, or None."""
+    p = _pending_for(team_id) if team_id else None
+    if not p:
+        return None
+    n = len(p.get('moves') or [])
+    bits = ([f"{n} transfer{'s' if n != 1 else ''}"] if n else []) + (["your captain change"] if p.get('captain') else [])
+    return html.P(f"Includes {' and '.join(bits)} you entered for GW{p.get('gw')} (My Squad, This week's "
+                  f"transfers). These clear themselves at the deadline.", className='pending-note')
 
 
 # =============================================================================
@@ -686,11 +784,14 @@ def estimate_selling_prices(squad_df, transfers, chips_used):
         if t.get('event') in fh_gws:
             continue
         bought[t['element_in']] = int(t['element_in_cost'])          # tenths of £1m
+    # Players bought in this week's (not yet public) transfers cost today's price
+    _p = getattr(_PENDING_TLS, 'value', None)
+    just_in = {int(i) for _, i in (_p.get('moves') or [])} if pending_is_live(_p) else set()
     out = {}
     for _, r in squad_df.iterrows():
         now = int(round(float(r['price']) * 10))
         start = now - int(round(float(r.get('cost_change_start', 0) or 0) * 10))
-        buy = bought.get(int(r['id']), start)
+        buy = now if int(r['id']) in just_in else bought.get(int(r['id']), start)
         sell = buy + (now - buy) // 2 if now > buy else now
         out[int(r['id'])] = (sell / 10, buy / 10)
     return out
@@ -7642,6 +7743,14 @@ app.index_string = '''
             @media (max-width: 700px) { .mr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
             .tp-weeks .fx { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
             .tp-hint { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
+            .pending-note { background: #fff7e0; border: 1px solid #f0d58a; color: #5c4400; border-radius: 10px;
+                            padding: 10px 14px; font-size: 14px; font-weight: 600; margin: 0 0 14px; }
+            .pt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                      padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+            .pt-row .o { color: #c0264f; font-weight: 600; } .pt-row .i { color: var(--green-ink); font-weight: 600; }
+            .pt-del { border: 1px solid var(--border-strong); background: #fff; border-radius: 8px; min-width: 40px;
+                      min-height: 36px; cursor: pointer; font-size: 16px; color: var(--muted); }
+            .pt-msg { font-size: 14px; margin: 10px 0 0; font-weight: 600; }
             .tp-week { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin-top: 10px; }
             .tp-week-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
             .tp-week-head .gw { font-weight: 800; color: #ffffff; background: var(--brand); border-radius: 8px; padding: 2px 9px; font-size: 13px; }
@@ -8261,6 +8370,7 @@ app.layout = html.Div([
     dcc.Store(id='my-squad-store', data=None),
     # Your FPL team ID, remembered on this device and filled in on every page that asks
     dcc.Store(id='saved-team-id', storage_type='local'),
+    dcc.Store(id='pending-transfers', storage_type='local'),
 
     # Header
     html.Div([
@@ -10496,6 +10606,7 @@ app.layout = html.Div([
                                                'cursor': 'pointer', 'width': '100%'}),
                         ], className='tp-field tp-auto'),
                     ], className='tp-controls'),
+                    html.Div(id='tp-apply-msg'),
                     dcc.Loading(html.Div(id='tp-plan-result'), type='circle', color=COLORS['primary']),
                 ], style=CARD_STYLE),
 
@@ -10712,6 +10823,45 @@ app.layout = html.Div([
                         ], style={'color': COLORS['text_light'], 'fontSize': '13px',
                                   'marginTop': '12px', 'marginBottom': '0'}),
                     ], className='page-intro'),
+
+                    # This week's transfers: changes FPL won't show until the deadline
+                    html.Div([
+                        html.Div([html.Div([
+                            html.H3("This week's transfers"),
+                            html.P("Made changes on the FPL site? FPL keeps them hidden until the deadline, so "
+                                   "add them here and every page uses your updated team. They're saved on this "
+                                   "device and clear themselves when the deadline passes."),
+                        ])], className='lab-card-head'),
+                        html.Div([
+                            html.Div([
+                                html.Label("Player out", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                dcc.Dropdown(id='pt-out', options=[], placeholder='Load your squad first'),
+                            ], className='tp-field tp-wide'),
+                            html.Div([
+                                html.Label("Player in", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                dcc.Dropdown(id='pt-in', options=[], placeholder='Pick the player going out first'),
+                            ], className='tp-field tp-wide'),
+                            html.Div([
+                                html.Button("Add transfer", id='pt-add', n_clicks=0, className='tp-go',
+                                            style={'backgroundColor': COLORS['primary'], 'color': 'white',
+                                                   'border': 'none', 'padding': '11px 22px', 'fontSize': '15px',
+                                                   'cursor': 'pointer', 'width': '100%'}),
+                            ], className='tp-field tp-auto'),
+                        ], className='tp-controls'),
+                        html.Div(id='pt-msg'),
+                        html.Div(id='pt-list'),
+                        html.Div([
+                            html.Div([
+                                html.Label("Captain this week", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                dcc.Dropdown(id='pt-captain', options=[], placeholder='Keep my captain', clearable=True),
+                            ], className='tp-field tp-wide'),
+                            html.Div([
+                                html.Button("Clear all", id='pt-clear', n_clicks=0, className='tp-cmp',
+                                            style={'minHeight': '40px', 'padding': '0 16px'}),
+                            ], className='tp-field tp-auto'),
+                        ], className='tp-controls', style={'marginTop': '14px'}),
+                        dcc.Store(id='pt-squad'),
+                    ], style={**CARD_STYLE, 'marginTop': '16px'}),
 
                     dcc.Loading(
                         id='my-squad-loading',
@@ -13595,12 +13745,6 @@ def render_lab_gw_table(gw, played, search):
 
 
 # --- DEADLINE DASHBOARD ---
-@callback(
-    Output('dd-content', 'children'),
-    Input('dd-load-btn', 'n_clicks'),
-    State('dd-team-id', 'value'),
-    prevent_initial_call=True
-)
 def run_deadline_check(n_clicks, team_id):
     if not team_id:
         return html.Div([html.P("Enter your team ID.", style={'color': COLORS['text_light'],
@@ -13703,12 +13847,6 @@ def run_deadline_check(n_clicks, team_id):
 
 
 # --- PRICE ALERTS (squad-aware) ---
-@callback(
-    Output('pa-result', 'children'),
-    Input('pa-load-btn', 'n_clicks'),
-    State('pa-team-id', 'value'),
-    prevent_initial_call=True
-)
 def check_price_alerts(n_clicks, team_id):
     if not team_id:
         return html.P("Enter your team ID.", style={'color': COLORS['text_light'], 'marginTop': '10px'})
@@ -14085,12 +14223,6 @@ STATUS_LABELS = {
 }
 
 
-@callback(
-    Output('my-squad-content', 'children'),
-    Input('squad-load-btn', 'n_clicks'),
-    [State('squad-team-id-input', 'value'), State('squad-ft', 'value')],
-    prevent_initial_call=True
-)
 def load_my_squad(n_clicks, team_id, free_transfers=1):
     if not team_id:
         return html.P("Please enter your FPL team ID above.",
@@ -14733,13 +14865,6 @@ def _load_entry_squad(team_id, data):
     return ids, sell, float(eh.get('bank', 0) or 0) / 10.0, cur['id']
 
 
-@callback(
-    Output('tp-plan-result', 'children'),
-    Input('tp-plan-btn', 'n_clicks'),
-    [State('tp-team-id', 'value'), State('tp-ft', 'value'), State('tp-plan-gws', 'value'),
-     State('tp-max-hits', 'value')],
-    prevent_initial_call=True
-)
 def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits):
     def note(msg, colour=None):
         return html.P(msg, className='tp-hint', style={'color': colour or COLORS['text_light'], 'fontWeight': '600'})
@@ -14814,8 +14939,13 @@ def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits):
                     html.Span("IN ", className='m'), html.Span(name.get(i, i), className='i'),
                     html.Span(f" {club.get(i, '')} £{info.at[i, 'price']:.1f}m", className='m'),
                 ], className='who'),
-                html.Button("Compare", id={'type': 'tp-compare', 'out': int(o), 'in': int(i)}, n_clicks=0,
-                            className='tp-cmp'),
+                html.Div([
+                    html.Button("Compare", id={'type': 'tp-compare', 'out': int(o), 'in': int(i)}, n_clicks=0,
+                                className='tp-cmp'),
+                    (html.Button("Apply", id={'type': 'tp-apply', 'out': int(o), 'in': int(i)}, n_clicks=0,
+                                 className='tp-cmp', title="Add to This week's transfers")
+                     if w['gw'] == DATA.get('next_gw_num') else None),
+                ], style={'display': 'flex', 'gap': '6px', 'flexWrap': 'wrap'}),
             ], className='tp-move'))
         diff = w['points'] - bpts
         blocks.append(html.Div([
@@ -14863,6 +14993,244 @@ clientside_callback(
     Input({'type': 'tp-compare', 'out': ALL, 'in': ALL}, 'n_clicks'),
     prevent_initial_call=True
 )
+
+
+# --- This week's transfers (My Squad) ----------------------------------------
+def _pt_team(team_id):
+    try:
+        return int(team_id)
+    except (TypeError, ValueError):
+        return None
+
+
+@callback(
+    [Output('pt-out', 'options'), Output('pt-out', 'placeholder'), Output('pt-squad', 'data'),
+     Output('pt-captain', 'options'), Output('pt-captain', 'value')],
+    [Input('squad-load-btn', 'n_clicks'), Input('pending-transfers', 'modified_timestamp')],
+    [State('squad-team-id-input', 'value'), State('pending-transfers', 'data')],
+    prevent_initial_call=True
+)
+@with_pending
+def pt_squad_options(n_clicks, _ts, team_id):
+    """Your squad as it stands with the transfers entered so far."""
+    tid = _pt_team(team_id)
+    if not n_clicks or not tid:
+        raise PreventUpdate
+    data = get_data()
+    cur = data.get('current_gw')
+    pk = fetch_team_picks(tid, cur['id']) if cur else None
+    if not pk or not pk.get('picks'):
+        return [], "Couldn't load that squad", None, [], None
+    dfa = data.get('df', pd.DataFrame())
+    ids = [int(q['element']) for q in pk['picks']]
+    sq = dfa[dfa['id'].isin(ids)]
+    opts = [{'label': lb, 'value': int(r.id), 'search': _player_search_text(data, r.id, lb)}
+            for r in sq.sort_values(['position', 'web_name']).itertuples() for lb in [_tp_label(r)]]
+    p = _pending_for(tid)
+    return (opts, "Search your squad", {'team_id': tid, 'ids': ids},
+            [{'label': o['label'], 'value': o['value'], 'search': o['search']} for o in opts],
+            (p or {}).get('captain'))
+
+
+@callback(
+    [Output('pt-in', 'options'), Output('pt-in', 'placeholder')],
+    Input('pt-out', 'value'),
+    State('pt-squad', 'data'),
+    prevent_initial_call=True
+)
+def pt_in_options(out_id, squad):
+    if not out_id:
+        return [], 'Pick the player going out first'
+    data = get_data()
+    dfa = data.get('df_active', pd.DataFrame())
+    owned = set((squad or {}).get('ids') or [])
+    hit = dfa[dfa['id'] == out_id]
+    if hit.empty:
+        return [], 'Pick the player going out first'
+    pos = hit.iloc[0]['position']
+    d = dfa[(dfa['position'] == pos) & ~dfa['id'].isin(owned)]
+    d = d.assign(tp_p5=pd.to_numeric(d.get('proj_pts_5'), errors='coerce').fillna(0.0)).sort_values('tp_p5', ascending=False)
+    return ([{'label': lb, 'value': int(r.id), 'search': _player_search_text(data, r.id, lb)}
+             for r in d.itertuples() for lb in [_tp_label(r, r.tp_p5)]], f"Search {pos}s to buy")
+
+
+@callback(
+    [Output('pending-transfers', 'data'), Output('pt-msg', 'children'),
+     Output('pt-out', 'value'), Output('pt-in', 'value'), Output('tp-apply-msg', 'children')],
+    [Input('pt-add', 'n_clicks'), Input({'type': 'pt-del', 'i': ALL}, 'n_clicks'), Input('pt-clear', 'n_clicks'),
+     Input('pt-captain', 'value'), Input({'type': 'tp-apply', 'out': ALL, 'in': ALL}, 'n_clicks')],
+    [State('pt-out', 'value'), State('pt-in', 'value'), State('pending-transfers', 'data'),
+     State('pt-squad', 'data'), State('squad-team-id-input', 'value'), State('tp-team-id', 'value')],
+    prevent_initial_call=True
+)
+def pt_update(_add, _dels, _clear, captain, _applies, out_id, in_id, pending, squad, squad_tid, tp_tid):
+    trig = ctx.triggered_id
+    if not trig or (isinstance(trig, dict) and not (ctx.triggered[0].get('value'))):
+        raise PreventUpdate                      # a button that just appeared, not a click
+    data = get_data()
+    gw = data.get('next_gw_num')
+    from_planner = isinstance(trig, dict) and trig.get('type') == 'tp-apply'
+    tid = _pt_team(tp_tid if from_planner else squad_tid) or _pt_team(squad_tid) or _pt_team(tp_tid)
+    if not tid or not gw:
+        return no_update, html.P("Enter your team ID first.", className='pt-msg'), no_update, no_update, no_update
+    base = (pending if (pending and pending.get('gw') == gw and _pt_team(pending.get('team_id')) == tid)
+            else {'team_id': tid, 'gw': gw, 'moves': [], 'captain': None})
+    base = {**base, 'moves': [list(m) for m in base.get('moves') or []]}
+    dfa = data.get('df', pd.DataFrame())
+    info = dfa.set_index('id') if not dfa.empty else pd.DataFrame()
+    nm = lambda i: info.at[i, 'web_name'] if i in info.index else str(i)
+    msg = None
+
+    if trig == 'pt-captain':
+        if (captain or None) == (base.get('captain') or None):
+            raise PreventUpdate
+        base['captain'] = captain or None
+        msg = f"Captain set to {nm(captain)}." if captain else "Captain change removed."
+        return base, html.P(msg, className='pt-msg'), no_update, no_update, no_update
+    if trig == 'pt-clear':
+        return ({'team_id': tid, 'gw': gw, 'moves': [], 'captain': None},
+                html.P("Cleared. Pages use your team as FPL shows it.", className='pt-msg'), None, None, no_update)
+    if isinstance(trig, dict) and trig.get('type') == 'pt-del':
+        k = int(trig['i'])
+        if 0 <= k < len(base['moves']):
+            o, i = base['moves'].pop(k)
+            # Later moves that relied on this one (selling the player it brought
+            # in, or buying back the one it sold) no longer make sense
+            later = base['moves'][k:]
+            keep = [m for m in later if m[0] != i and m[1] != o]
+            dropped = len(later) - len(keep)
+            base['moves'] = base['moves'][:k] + keep
+            ins = {m[1] for m in base['moves']}
+            if base.get('captain') and base['captain'] in (i,) and base['captain'] not in ins:
+                base['captain'] = None
+            msg = f"Removed {nm(o)} → {nm(i)}." + (f" Also removed {dropped} later transfer"
+                                                   f"{'s' if dropped != 1 else ''} that depended on it."
+                                                   if dropped else "")
+        return base, html.P(msg, className='pt-msg'), no_update, no_update, no_update
+
+    if from_planner:
+        out_id, in_id = int(trig['out']), int(trig['in'])
+    if not out_id or not in_id:
+        return no_update, html.P("Pick a player out and a player in.", className='pt-msg'), no_update, no_update, no_update
+    owned = list((squad or {}).get('ids') or []) if (squad or {}).get('team_id') == tid else []
+    if from_planner and not owned:
+        owned = None                              # planner works from its own loaded squad
+    if owned is not None:
+        if out_id not in owned:
+            return no_update, html.P(f"{nm(out_id)} isn't in your squad.", className='pt-msg'), no_update, no_update, no_update
+        if in_id in owned:
+            return no_update, html.P(f"{nm(in_id)} is already in your squad.", className='pt-msg'), no_update, no_update, no_update
+        clubs = Counter(info.at[i, 'team'] for i in owned if i in info.index and i != out_id)
+        club = info.at[in_id, 'team'] if in_id in info.index else None
+        if club is not None and clubs.get(club, 0) >= 3:
+            return (no_update, html.P(f"That would be four players from {info.at[in_id, 'team_name']}; FPL allows "
+                                      f"three.", className='pt-msg'), no_update, no_update, no_update)
+    if [out_id, in_id] in base['moves']:
+        raise PreventUpdate
+    base['moves'].append([int(out_id), int(in_id)])
+    msg = f"Added {nm(out_id)} → {nm(in_id)}."
+    return (base, html.P(msg, className='pt-msg'), None, None,
+            html.P(msg + " Saved to This week's transfers; every page now uses it.", className='pt-msg') if from_planner else no_update)
+
+
+@callback(
+    Output('pt-list', 'children'),
+    Input('pending-transfers', 'data'),
+    State('squad-team-id-input', 'value'),
+)
+def pt_list(pending, team_id):
+    data = get_data()
+    if not pending or pending.get('gw') != data.get('next_gw_num') or not pending.get('moves'):
+        return None
+    dfa = data.get('df', pd.DataFrame())
+    info = dfa.set_index('id') if not dfa.empty else pd.DataFrame()
+    get = lambda i, c, d=None: info.at[i, c] if i in info.index else d
+    rows, net = [], 0.0
+    for k, (o, i) in enumerate(pending['moves']):
+        po, pi = float(get(o, 'price', 0) or 0), float(get(i, 'price', 0) or 0)
+        net += pi - po
+        rows.append(html.Div([
+            html.Div([html.Span(get(o, 'web_name', o), className='o'), " → ",
+                      html.Span(get(i, 'web_name', i), className='i'),
+                      html.Span(f"  £{po:.1f}m → £{pi:.1f}m", style={'color': COLORS['text_light']})]),
+            html.Button("×", id={'type': 'pt-del', 'i': k}, n_clicks=0, className='pt-del',
+                        **{'aria-label': f"Remove {get(o, 'web_name', o)} to {get(i, 'web_name', i)}"}),
+        ], className='pt-row'))
+    other = _pt_team(pending.get('team_id')) != _pt_team(team_id) and _pt_team(team_id)
+    return html.Div([
+        *rows,
+        html.P(f"Net spend £{net:+.1f}m at current prices (your selling price can be a little lower)."
+               + (" These are for a different team ID from the one above." if other else ""),
+               className='tp-hint', style={'marginTop': '10px'}),
+    ], style={'marginTop': '12px'})
+
+
+# --- Pages that load your team, with your pending transfers applied ---
+@callback(
+    Output('dd-content', 'children'),
+    Input('dd-load-btn', 'n_clicks'),
+    [State('dd-team-id', 'value'), State('pending-transfers', 'data')],
+    prevent_initial_call=True
+)
+@with_pending
+def run_deadline_check_view(n_clicks, team_id):
+    out = run_deadline_check(n_clicks, team_id)
+    note = pending_note_for(team_id)
+    return html.Div([note, out]) if note else out
+
+
+@callback(
+    Output('pa-result', 'children'),
+    Input('pa-load-btn', 'n_clicks'),
+    [State('pa-team-id', 'value'), State('pending-transfers', 'data')],
+    prevent_initial_call=True
+)
+@with_pending
+def check_price_alerts_view(n_clicks, team_id):
+    return check_price_alerts(n_clicks, team_id)
+
+
+@callback(
+    Output('my-squad-content', 'children'),
+    [Input('squad-load-btn', 'n_clicks'), Input('pending-transfers', 'modified_timestamp')],
+    [State('squad-team-id-input', 'value'), State('squad-ft', 'value'), State('pending-transfers', 'data')],
+    prevent_initial_call=True
+)
+@with_pending
+def load_my_squad_view(n_clicks, _ts, team_id, free_transfers):
+    if ctx.triggered_id == 'pending-transfers' and not n_clicks:
+        raise PreventUpdate          # squad not loaded yet: nothing to refresh
+    out = load_my_squad(n_clicks, team_id, 1 if free_transfers is None else free_transfers)
+    note = pending_note_for(team_id)
+    return html.Div([note, out]) if note else out
+
+
+@callback(
+    Output('cp-content', 'children'),
+    Input('cp-load-btn', 'n_clicks'),
+    [State('cp-team-id', 'value'), State('cp-horizon', 'value'),
+     State('cp-league-id', 'value'), State('pending-transfers', 'data')],
+    prevent_initial_call=True
+)
+@with_pending
+def analyse_chip_windows_view(n_clicks, team_id, horizon, league_id):
+    out = analyse_chip_windows(n_clicks, team_id, horizon, league_id)
+    note = pending_note_for(team_id)
+    return html.Div([note, out]) if note else out
+
+
+@callback(
+    Output('tp-plan-result', 'children'),
+    Input('tp-plan-btn', 'n_clicks'),
+    [State('tp-team-id', 'value'), State('tp-ft', 'value'), State('tp-plan-gws', 'value'),
+     State('tp-max-hits', 'value'), State('pending-transfers', 'data')],
+    prevent_initial_call=True
+)
+@with_pending
+def run_transfer_plan_view(n_clicks, team_id, free_transfers, n_gws, max_hits):
+    out = run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits)
+    note = pending_note_for(team_id)
+    return html.Div([note, out]) if note else out
 
 
 # Team ID: typed once, remembered on this device, filled in everywhere.
@@ -14984,13 +15352,6 @@ def bench_boost_moves(players, pool, bank, max_moves=2):
     return moves, cur
 
 
-@callback(
-    Output('cp-content', 'children'),
-    Input('cp-load-btn', 'n_clicks'),
-    [State('cp-team-id', 'value'), State('cp-horizon', 'value'),
-     State('cp-league-id', 'value')],
-    prevent_initial_call=True
-)
 def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
     if not team_id:
         return html.Div([html.P("Enter your FPL team ID above.", className='tp-hint',
@@ -15791,9 +16152,10 @@ def _rv_list_card(title, subtitle, items, accent):
 @callback(
     Output('rv-content', 'children'),
     Input('rv-load-btn', 'n_clicks'),
-    [State('rv-league-id', 'value'), State('rv-my-id', 'value')],
+    [State('rv-league-id', 'value'), State('rv-my-id', 'value'), State('pending-transfers', 'data')],
     prevent_initial_call=True
 )
+@with_pending
 def load_rivals(n_clicks, league_id, my_id):
     if not league_id:
         return html.Div([html.P("Enter a league ID above.",
@@ -15851,6 +16213,12 @@ def load_rivals(n_clicks, league_id, my_id):
                            'active_chip': pk.get('active_chip'),
                            'chips_used': fetch_entry_chips(my_id)}
 
+    _pend = _pending_for(my_id) if my_id else None
+    if _pend and my_snapshot and int(gw_num) == int((data.get('current_gw') or {}).get('id') or -1):
+        _applied = apply_pending_picks({'picks': my_snapshot['picks'],
+                                        'entry_history': dict(my_snapshot.get('entry_history') or {})}, _pend)
+        my_snapshot = {**my_snapshot, 'picks': _applied['picks'], 'active_chip': None,
+                       'entry_history': _applied.get('entry_history', my_snapshot.get('entry_history'))}
     rival_snapshots = {eid: s for eid, s in snapshots.items() if eid != my_id}
     eo_pct, owner_count = build_league_ownership(rival_snapshots if my_snapshot else snapshots)
     n_rivals = len(rival_snapshots if my_snapshot else snapshots)

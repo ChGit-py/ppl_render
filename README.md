@@ -38,7 +38,7 @@ Pages are grouped into five sections. On desktop the sections run down a slim ra
 
 | Page | What it does |
 |---|---|
-| **My Squad** | Load your squad by FPL team ID to see form, fixtures and injury flags, with suggested moves that use only your free transfers (never a hit). |
+| **My Squad** | Load your squad by FPL team ID to see form, fixtures and injury flags, with suggested moves that use only your free transfers (never a hit). **This week's transfers**: FPL hides your transfers and captain until the deadline, so you can enter them here (or tap **Apply** on a Transfer Planner move); they're saved on your device and applied on My Squad, Deadline, Transfer Planner, Chip Planner, price alerts and Mini-League Rivals until the deadline passes. |
 | **Transfer Planner** | Compare any two players over the next gameweek or next five, including the cost of a hit. Plus a **multi-week plan** that works out when to transfer, when to roll a free transfer and when a −4 hit pays for itself. |
 | **Chip Planner** | Projects your actual squad gameweek by gameweek (doubles and blanks included) to find the best weeks for Bench Boost and Triple Captain, and flags Free Hit weeks. |
 | **Squad Builder** | Builds the highest-scoring legal 15-man squad for a budget, with players you want to include or exclude, optionally aimed at a chip gameweek. |
