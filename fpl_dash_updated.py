@@ -3210,10 +3210,17 @@ def fetch_market_lambdas(teams_df):
     """
     if not ODDS_API_KEY:
         return {}
+    if DATA.get('odds_blocked_until', 0) > time.time():
+        return {}
     try:
         r = requests.get(f"{ODDS_API_URL}&apiKey={ODDS_API_KEY}", timeout=15)
+        if r.status_code in (401, 429) and _odds_out_of_credits(r):
+            DATA['odds_blocked_until'] = _next_month_start_ts()
+            print("  Odds API: monthly credits used up — match odds resume on the 1st")
+            return {}
         r.raise_for_status()
         events = r.json()
+        _note_odds_credits(r.headers)
         remaining = r.headers.get('x-requests-remaining')
         used = r.headers.get('x-requests-last')
         if remaining is not None:
@@ -3609,6 +3616,10 @@ def fetch_scorer_odds(df_players, teams_df, fixtures_data, gw, odds_lambdas):
         except Exception as e:
             print(f"  Scorer odds: request failed ({type(e).__name__}: {e})")
             continue
+        if rr.status_code in (401, 429) and _odds_out_of_credits(rr):
+            print("  Scorer odds: monthly odds credits used up — resuming on the 1st")
+            return {**state, 'blocked_until': _next_month_start_ts(),
+                    'error': "this month's odds credits are used up; they reset on the 1st"}
         if rr.status_code in (401, 403, 422):
             msg = (rr.text or '')[:200]
             print(f"  Scorer odds not available on this odds API plan/region "
@@ -3618,6 +3629,7 @@ def fetch_scorer_odds(df_players, teams_df, fixtures_data, gw, odds_lambdas):
         if rr.status_code != 200:
             print(f"  Scorer odds: HTTP {rr.status_code} for one match")
             continue
+        _note_odds_credits(rr.headers)
         rem = rr.headers.get('x-requests-remaining')
         if rem is not None:
             try:
@@ -3646,6 +3658,122 @@ def fetch_scorer_odds(df_players, teams_df, fixtures_data, gw, odds_lambdas):
               f"matches from {len(state['books'])} bookmakers ({state['unmatched']} names "
               f"unmatched); credits left: {state['remaining']}")
     return state
+
+
+# -----------------------------------------------------------------------------
+# Odds credits: pacing, and keeping fetched odds through restarts
+# -----------------------------------------------------------------------------
+# The free plan is 500 credits a month. Every restart used to fetch the odds
+# again (and, inside 3 days of a deadline, every match's scorer odds), so a
+# month with many deploys or out-of-memory restarts ran dry. Now the odds are
+# saved to the log repo (when set up) and read back on start-up, match-odds
+# pulls are spaced out by the credits left this month (keeping
+# ODDS_SCORER_RESERVE back for scorer odds), and running out waits for the
+# monthly reset instead of a fixed number of days.
+ODDS_SCORER_RESERVE = int(os.environ.get('ODDS_SCORER_RESERVE', '50'))
+ODDS_STATE_PATH = 'odds/state.json'
+
+
+def _next_month_start_ts():
+    now = datetime.utcnow()
+    nxt = datetime(now.year + (now.month == 12), now.month % 12 + 1, 1, 0, 5)
+    return (nxt - datetime(1970, 1, 1)).total_seconds()
+
+
+def _odds_out_of_credits(resp):
+    t = (getattr(resp, 'text', '') or '')
+    return 'OUT_OF_USAGE_CREDITS' in t or 'quota' in t.lower()
+
+
+def _note_odds_credits(headers):
+    rem = (headers or {}).get('x-requests-remaining')
+    try:
+        if rem is not None:
+            DATA['odds_credits'] = {'remaining': int(float(rem)), 'at': time.time(),
+                                    'month': datetime.utcnow().strftime('%Y-%m')}
+    except (TypeError, ValueError):
+        pass
+
+
+def odds_refresh_interval():
+    """Seconds between match-odds pulls: the usual ODDS_REFRESH_INTERVAL, or
+    longer when this month's remaining credits (less the scorer reserve)
+    wouldn't last at that pace. None = don't pull until the reset."""
+    if DATA.get('odds_blocked_until', 0) > time.time():
+        return None
+    cr = DATA.get('odds_credits') or {}
+    if cr.get('month') != datetime.utcnow().strftime('%Y-%m') or cr.get('remaining') is None:
+        return ODDS_REFRESH_INTERVAL
+    spare = cr['remaining'] - ODDS_SCORER_RESERVE
+    if spare < 2:
+        return None
+    secs_left = max(_next_month_start_ts() - time.time(), 3600)
+    return max(ODDS_REFRESH_INTERVAL, secs_left * 2 / spare)
+
+
+def _int_keys(d):
+    return {int(k): v for k, v in (d or {}).items()}
+
+
+def save_odds_state_github():
+    """Write the latest odds (match and scorer) to the log repo."""
+    import base64
+    sc = dict(DATA.get('scorer_odds') or {})
+    if sc.get('lams'):
+        sc['lams'] = {str(k): float(v) for k, v in sc['lams'].items()}
+    lam = {str(t): {str(o): {k: float(v) for k, v in vv.items()} for o, vv in opp.items()}
+           for t, opp in (DATA.get('odds_lambdas') or {}).items()}
+    payload = {'saved_at': datetime.utcnow().isoformat(timespec='seconds'),
+               'odds_lambdas': lam, 'odds_last_refresh': DATA.get('odds_last_refresh', 0),
+               'scorer_odds': sc, 'odds_credits': DATA.get('odds_credits'),
+               'odds_blocked_until': DATA.get('odds_blocked_until', 0)}
+    body = {'message': f"Odds {payload['saved_at']} UTC",
+            'content': base64.b64encode(json.dumps(payload).encode('utf-8')).decode('ascii')}
+    if MODEL_LOG_BRANCH:
+        body['branch'] = MODEL_LOG_BRANCH
+    for attempt in range(2):
+        r = requests.get(_gh_url(ODDS_STATE_PATH), headers=_gh_headers(), params=_gh_params(), timeout=20)
+        if r.status_code == 200:
+            body['sha'] = r.json().get('sha')
+        elif r.status_code != 404:
+            r.raise_for_status()
+        r = requests.put(_gh_url(ODDS_STATE_PATH), headers=_gh_headers(), json=body, timeout=30)
+        if r.status_code in (200, 201):
+            return
+        if r.status_code != 409 or attempt:
+            r.raise_for_status()
+
+
+def restore_odds_state_github():
+    """Read the saved odds back after a restart. Anything blocked by an
+    earlier month's quota is cleared once the month has turned."""
+    r = requests.get(_gh_url(ODDS_STATE_PATH), params=_gh_params(), timeout=20,
+                     headers={**_gh_headers(), 'Accept': 'application/vnd.github.raw'})
+    if r.status_code == 404:
+        return False
+    r.raise_for_status()
+    st = json.loads(r.content.decode('utf-8'))
+    now = time.time()
+    lam = {int(t): _int_keys(opp) for t, opp in (st.get('odds_lambdas') or {}).items()}
+    sc = dict(st.get('scorer_odds') or {})
+    if sc.get('lams'):
+        sc['lams'] = _int_keys(sc['lams'])
+    if sc.get('blocked_until', 0) <= now:
+        sc.pop('blocked_until', None)
+        sc.pop('error', None)
+    with DATA_LOCK:
+        if lam and not DATA.get('odds_lambdas'):
+            DATA['odds_lambdas'] = lam
+            DATA['odds_last_refresh'] = float(st.get('odds_last_refresh') or 0)
+        if sc and not DATA.get('scorer_odds'):
+            DATA['scorer_odds'] = sc
+        if st.get('odds_credits') and not DATA.get('odds_credits'):
+            DATA['odds_credits'] = st['odds_credits']
+        if (st.get('odds_blocked_until') or 0) > now:
+            DATA['odds_blocked_until'] = st['odds_blocked_until']
+    print(f"  Odds restored from GitHub (saved {st.get('saved_at')}): {len(lam)} teams priced"
+          + (f", scorer odds for GW{sc.get('gw')}" if sc.get('lams') else ''))
+    return True
 
 
 # =============================================================================
@@ -6308,17 +6436,31 @@ def refresh_core_data():
         # Only actually calls the API when ODDS_REFRESH_INTERVAL has
         # elapsed since the last successful pull — see the constant's
         # definition for why this can't run on every 3-hour Phase 1 cycle.
+        odds_fetched = False
+        if ODDS_API_KEY and model_log_enabled() and not DATA.get('odds_restored'):
+            try:
+                restore_odds_state_github()
+            except Exception as e:
+                print(f"  Odds restore skipped ({type(e).__name__}: {e})")
+            DATA['odds_restored'] = True
         odds_age = time.time() - DATA.get('odds_last_refresh', 0)
-        if ODDS_API_KEY and (odds_age > ODDS_REFRESH_INTERVAL or not DATA.get('odds_lambdas')):
+        _odds_every = odds_refresh_interval()
+        if ODDS_API_KEY and _odds_every is not None and (odds_age > _odds_every
+                                                         or not DATA.get('odds_lambdas')):
             odds_lambdas = fetch_market_lambdas(teams_df)
-            with DATA_LOCK:
-                DATA['odds_lambdas'] = odds_lambdas
-                DATA['odds_last_refresh'] = time.time()
+            if odds_lambdas or not DATA.get('odds_lambdas'):
+                with DATA_LOCK:
+                    DATA['odds_lambdas'] = odds_lambdas
+                    DATA['odds_last_refresh'] = time.time()
+                odds_fetched = bool(odds_lambdas)
+            else:
+                odds_lambdas = DATA.get('odds_lambdas', {}) or {}
         else:
             odds_lambdas = DATA.get('odds_lambdas', {}) or {}
             if ODDS_API_KEY:
                 print(f"  Odds cache is {odds_age / 3600:.1f}h old "
-                      f"(refreshes every {ODDS_REFRESH_INTERVAL / 3600:.0f}h) — reusing")
+                      + (f"(next pull after {_odds_every / 3600:.0f}h) — reusing" if _odds_every
+                         else "(credits held back until the monthly reset) — reusing"))
 
         # Anytime-scorer prices for the gameweek being planned (optional;
         # at most two pulls per gameweek — see scorer_odds_due)
@@ -6339,8 +6481,14 @@ def refresh_core_data():
                         scorer = fresh
                         with DATA_LOCK:
                             DATA['scorer_odds'] = scorer
+                        odds_fetched = True
             except Exception as e:
                 print(f"  Scorer odds skipped ({type(e).__name__}: {e})")
+        if odds_fetched and model_log_enabled():
+            try:
+                save_odds_state_github()
+            except Exception as e:
+                print(f"  Odds save to GitHub failed ({type(e).__name__}: {e})")
         _scorer_lams = scorer.get('lams') if scorer.get('gw') == next_gw_num else None
         df_active['mkt_goal_lam'] = (df_active['id'].map(_scorer_lams) if _scorer_lams
                                      else np.nan)
