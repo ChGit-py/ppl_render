@@ -7632,7 +7632,7 @@ app.index_string = '''
             .model-pair b { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
             .model-pair span { color: var(--muted); font-size: 13px; }
 
-            .people-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 28px; }
+            .people-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 28px; }
             .person {
                 display: flex; gap: 14px; align-items: center; background: var(--surface);
                 border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px;
@@ -11438,32 +11438,6 @@ def update_home_tab(n):
     # chip so far, which is the number people actually mean.
     season_chips = summarise_chip_usage(data.get('bootstrap_data'))
 
-    # Position breakdown chart
-    pos_data = df_now[df_now['minutes'] >= _home_thr]
-    if len(pos_data) > 0:
-        position_stats = pos_data.groupby('position').agg({
-            'total_points': 'mean', 'points_per_million': 'mean', 'price': 'mean'
-        }).round(2).reset_index()
-        position_order = ['GKP', 'DEF', 'MID', 'FWD']
-        position_stats['position'] = pd.Categorical(position_stats['position'], categories=position_order, ordered=True)
-        position_stats = position_stats.sort_values('position')
-        pos_fig = go.Figure()
-        pos_fig.add_trace(go.Bar(name='Avg points', x=position_stats['position'], y=position_stats['total_points'],
-                                 marker_color=COLORS['primary'], text=position_stats['total_points'].round(1),
-                                 textposition='outside'))
-        pos_fig.add_trace(
-            go.Bar(name='Avg pts per £m (x10)', x=position_stats['position'], y=position_stats['points_per_million'] * 10,
-                   marker_color=COLORS['secondary'], text=position_stats['points_per_million'].round(2),
-                   textposition='outside'))
-        pos_fig.update_layout(barmode='group', template='plotly_white', height=320,
-                              margin=dict(t=40, b=30, l=40, r=10),
-                              legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='center', x=0.5),
-                              font=dict(family=FONT_FAMILY),
-                              yaxis=dict(range=[0, max(position_stats['points_per_million'].max() * 10,
-                                                       position_stats['total_points'].max()) * 1.2]))
-    else:
-        pos_fig = None
-
     gw_label = f"GW{current_gw_now['id']}" if current_gw_now else "This GW"
     return html.Div([
         _home_hero(next_gw_now, current_gw_now, avg_gw, highest_gw),
@@ -11495,12 +11469,6 @@ def update_home_tab(n):
                            f"so far (two chip sets a season, so a share can pass 100%)",
                            'chip-planner', 'Chip planner'),
         _home_chips(chips, season_chips),
-
-        html.Div([
-            _home_section_head("Position breakdown", "Average points, and points per £m, by position "
-                               "(players with regular minutes)"),
-            html.Div([dcc.Graph(figure=pos_fig, config={'displayModeBar': False})], style=CARD_STYLE),
-        ]) if pos_fig is not None else html.Div(),
     ], style={'paddingTop': '4px'})
 
 
