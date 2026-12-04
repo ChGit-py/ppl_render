@@ -8172,7 +8172,7 @@ def best_xi_points(proj_by_id, positions):
 
 
 def plan_transfers(proj, info, squad_ids, sell_price, bank, free_transfers, max_hits=2,
-                   time_limit=25, now_only=False, move_cost=0.0):
+                   time_limit=25, now_only=False, move_cost=0.0, keep_ids=(), avoid_ids=(), weights=None):
     """
     Best transfers for the gameweeks in `proj` (a DataFrame: one row per
     player id, one column per gameweek, projected points incl. availability
@@ -8181,7 +8181,9 @@ def plan_transfers(proj, info, squad_ids, sell_price, bank, free_transfers, max_
     them; bank in £m; free_transfers available for the first gameweek;
     max_hits: most -4s in any one week. now_only: transfers this week only
     (the squad is then held for the rest of the horizon); move_cost: points
-    a move must beat to be made this week.
+    a move must beat to be made this week. keep_ids are never sold,
+    avoid_ids never bought; weights ({id: factor}) tilt the objective only
+    (rival mode), never the points reported.
 
     Maximises sum over weeks of decay^w x (XI points + captain + 0.1 x bench
     - 4 x hits), plus PLANNER_FT_VALUE per free transfer still banked.
@@ -8194,6 +8196,9 @@ def plan_transfers(proj, info, squad_ids, sell_price, bank, free_transfers, max_
     team = info['team'].to_dict()
     price = info['price'].astype(float).to_dict()
     sp = {i: float(sell_price.get(i, price[i])) if i in owned else price[i] for i in ids}
+    keep = {int(i) for i in keep_ids or ()} & owned
+    avoid = {int(i) for i in avoid_ids or ()} - owned
+    wt_i = {i: float((weights or {}).get(i, 1.0)) for i in ids}
 
     prob = pulp.LpProblem("FPL_Transfer_Plan", pulp.LpMaximize)
     x, s, c, buy, sell = {}, {}, {}, {}, {}
@@ -8218,10 +8223,14 @@ def plan_transfers(proj, info, squad_ids, sell_price, bank, free_transfers, max_
             before = x[i, w - 1] if w else (1 if i in owned else 0)
             prob += x[i, w] == before + buy[i, w] - sell[i, w]
             prob += buy[i, w] + sell[i, w] <= (0 if now_only and w else 1)
+            if i in keep:
+                prob += sell[i, w] == 0
+            if i in avoid:
+                prob += buy[i, w] == 0
             prob += s[i, w] <= x[i, w]
             prob += c[i, w] <= s[i, w]
             p = float(pts.get(i, 0.0) or 0.0)
-            obj.append(wt * p * (s[i, w] + c[i, w] + PLANNER_BENCH_WEIGHT * (x[i, w] - s[i, w])))
+            obj.append(wt * p * wt_i[i] * (s[i, w] + c[i, w] + PLANNER_BENCH_WEIGHT * (x[i, w] - s[i, w])))
         prob += pulp.lpSum(x[i, w] for i in ids) == 15
         prob += pulp.lpSum(s[i, w] for i in ids) == 11
         prob += pulp.lpSum(c[i, w] for i in ids) == 1
@@ -8284,6 +8293,156 @@ def planner_pool(info, proj, squad_ids):
         keep |= set(per_m.loc[ids].nlargest(max(k // 3, 3)).index)
     return [i for i in proj.index if i in keep]
 
+
+
+# --- Rival mode ---------------------------------------------------------------
+# On average, other managers' ownership doesn't change your expected points:
+# what it changes is your SWING against them. Chasing, you want points they
+# don't have (differentials); defending a lead, you want what they have. The
+# planner tilts between players of similar projections: a player nobody you
+# race against owns counts up to RIVAL_TILT/2 more, one everybody owns up to
+# RIVAL_TILT/2 less (reversed when protecting a lead). Reported points are
+# never tilted.
+RIVAL_TILT = float(os.environ.get('FPL_RIVAL_TILT', '0.3'))
+
+
+def rival_ownership(data, league_id=None, my_id=None):
+    """({player id: share of rivals owning him, 0-1}, description). From a
+    mini-league's current squads when a league ID is given, otherwise from
+    effective ownership among the top managers (else overall ownership)."""
+    if league_id:
+        try:
+            _name, entries = fetch_league_standings(int(league_id))
+        except Exception:
+            entries = []
+        entries = [e for e in entries or [] if not my_id or int(e['entry']) != int(my_id)]
+        cur = (data.get('current_gw') or {}).get('id')
+        if entries and cur:
+            snaps = fetch_rival_snapshots(entries, cur)
+            if snaps:
+                _eo, owners = build_league_ownership(snaps)
+                n = len(snaps)
+                return ({int(k): v / n for k, v in owners.items()},
+                        f"your {n} mini-league rival{'s' if n != 1 else ''}")
+    dfa = data.get('df_active', pd.DataFrame())
+    if 'top_eo' in dfa.columns and pd.to_numeric(dfa['top_eo'], errors='coerce').fillna(0).sum() > 0:
+        eo = pd.to_numeric(dfa['top_eo'], errors='coerce').fillna(0).clip(0, 100) / 100
+        return dict(zip(dfa['id'].astype(int), eo)), "the top managers"
+    own = pd.to_numeric(dfa.get('ownership'), errors='coerce').fillna(0).clip(0, 100) / 100
+    return dict(zip(dfa['id'].astype(int), own)), "all managers"
+
+
+def rival_weights(own_share, mode):
+    a = {'chase': RIVAL_TILT, 'protect': -RIVAL_TILT}.get(mode, 0.0)
+    if not a:
+        return None
+    return {int(i): 1.0 + a * (0.5 - float(v)) for i, v in own_share.items()}
+
+
+# --- Wildcard -----------------------------------------------------------------
+# A wildcard is judged on WILDCARD_WEEKS gameweeks: the best 15 your selling
+# value + bank can buy, held for the window (best XI and captain each week),
+# against keeping your current 15. With bench_boost_week set, that week's
+# bench counts in full, so the squad is built for a Wildcard -> Bench Boost
+# combination.
+WILDCARD_WEEKS = 6
+# A wildcard is called worth playing when it gains at least this many points
+# over the window against keeping your squad
+WILDCARD_WORTH = float(os.environ.get('FPL_WILDCARD_WORTH', '8'))
+
+
+def wildcard_squad(proj, info, budget, bench_boost_week=None, time_limit=8):
+    """Best squad for the window in `proj` (columns = gameweeks). Returns
+    {'squad', 'weeks': [{'gw', 'xi', 'captain', 'points', 'bench'}]} or None."""
+    gws = list(proj.columns)
+    ids = list(proj.index)
+    pos = info['position'].to_dict()
+    team = info['team'].to_dict()
+    price = info['price'].astype(float).to_dict()
+    prob = pulp.LpProblem("FPL_Wildcard", pulp.LpMaximize)
+    x = {i: _lp_var(prob, f"x_{i}") for i in ids}
+    s = {(i, w): _lp_var(prob, f"s_{i}_{w}") for i in ids for w in range(len(gws))}
+    c = {(i, w): _lp_var(prob, f"c_{i}_{w}") for i in ids for w in range(len(gws))}
+    obj = []
+    for w, g in enumerate(gws):
+        pts = proj[g].to_dict()
+        bench_w = 1.0 if g == bench_boost_week else PLANNER_BENCH_WEIGHT
+        wt = PLANNER_DECAY ** w
+        for i in ids:
+            p = float(pts.get(i, 0.0) or 0.0)
+            prob += s[i, w] <= x[i]
+            prob += c[i, w] <= s[i, w]
+            obj.append(wt * p * (s[i, w] + c[i, w] + bench_w * (x[i] - s[i, w])))
+        prob += pulp.lpSum(s[i, w] for i in ids) == 11
+        prob += pulp.lpSum(c[i, w] for i in ids) == 1
+        for ps, lo, hi in (('GKP', 1, 1), ('DEF', 3, 5), ('MID', 2, 5), ('FWD', 1, 3)):
+            grp = [i for i in ids if pos[i] == ps]
+            prob += pulp.lpSum(s[i, w] for i in grp) >= lo
+            prob += pulp.lpSum(s[i, w] for i in grp) <= hi
+    for ps, quota in (('GKP', 2), ('DEF', 5), ('MID', 5), ('FWD', 3)):
+        prob += pulp.lpSum(x[i] for i in ids if pos[i] == ps) == quota
+    for t in set(team.values()):
+        prob += pulp.lpSum(x[i] for i in ids if team[i] == t) <= 3
+    prob += pulp.lpSum(x[i] * price[i] for i in ids) <= float(budget) + 1e-6
+    prob += pulp.lpSum(obj)
+    prob.solve(pulp.PULP_CBC_CMD(msg=0, timeLimit=time_limit, gapRel=0.01))
+    if x[ids[0]].value() is None:
+        return None
+    v = lambda var: float(var.value() or 0.0)
+    squad = [i for i in ids if v(x[i]) > 0.5]
+    if len(squad) != 15:
+        return None
+    weeks = []
+    for w, g in enumerate(gws):
+        pts = proj[g]
+        xi = [i for i in squad if v(s[i, w]) > 0.5]
+        cap = next((i for i in xi if v(c[i, w]) > 0.5), None)
+        weeks.append({'gw': g, 'xi': xi, 'captain': cap,
+                      'points': float(sum(pts.get(i, 0) for i in xi) + (pts.get(cap, 0) if cap else 0)),
+                      'bench': float(sum(pts.get(i, 0) for i in squad if i not in xi))})
+    return {'squad': squad, 'weeks': weeks, 'spend': round(sum(price[i] for i in squad), 1)}
+
+
+def analyse_wildcard(data, squad_ids, sell, bank, wc_weeks, bb_weeks, max_candidates=4):
+    """Wildcard options for the coming weeks. wc_weeks: gameweeks the
+    wildcard can be played (in range); bb_weeks: weeks the Bench Boost can.
+    For each candidate week, the best squad (built for a Bench Boost the
+    week after when that's possible) against keeping your 15. Returns a
+    list of dicts, best first, or [] when nothing can be worked out."""
+    cands = sorted(wc_weeks)[:max_candidates]
+    if not cands:
+        return []
+    last = min(max(cands) + WILDCARD_WEEKS - 1, 38)
+    all_gws = list(range(min(cands), last + 1))
+    proj, info = planner_projections(data, all_gws, extra_ids=squad_ids)
+    positions = info['position'].to_dict()
+    owned = [i for i in squad_ids if i in proj.index]
+    budget = sum(float(sell.get(i, info.at[i, 'price'] if i in info.index else 0)) for i in squad_ids) + float(bank)
+    out = []
+    for w in cands:
+        gws = [g for g in range(w, min(w + WILDCARD_WEEKS, 39)) if g in proj.columns]
+        sub = proj[gws]
+        pool = planner_pool(info, sub, owned)
+        bb = w + 1 if (w + 1) in bb_weeks and (w + 1) in gws else None
+        res = wildcard_squad(sub.loc[pool], info.loc[pool], budget, bench_boost_week=bb)
+        if not res:
+            continue
+        keep_weeks = [best_xi_points({i: sub.at[i, g] for i in owned}, positions) for g in gws]
+        keep_total = sum(k[0] for k in keep_weeks)
+        wc_total = sum(x['points'] for x in res['weeks'])
+        cur_bench = None
+        if bb:
+            xi_ids = set(keep_weeks[1][1])
+            cur_bench = float(sum(sub.at[i, bb] for i in owned if i not in xi_ids))
+        out.append({'gw': w, 'gws': gws, 'gain': round(wc_total - keep_total, 1), 'squad': res['squad'],
+                    'spend': res['spend'], 'budget': round(budget, 1),
+                    'changes': len(set(res['squad']) - set(owned)),
+                    'bb_week': bb, 'bb_bench': round(res['weeks'][1]['bench'], 1) if bb else None,
+                    'bb_current': round(cur_bench, 1) if cur_bench is not None else None,
+                    'weeks': res['weeks'], 'names': info['web_name'].to_dict(), 'positions': positions,
+                    'clubs': info['team_name'].to_dict(), 'prices': info['price'].astype(float).to_dict()})
+    out.sort(key=lambda r: -r['gain'])
+    return out
 
 # Home page table columns (used by callback)
 home_value_cols = ['web_name', 'team_name', 'position', 'price', 'minutes', 'total_points', 'points_per_million',
@@ -10606,6 +10765,34 @@ app.layout = html.Div([
                                                'cursor': 'pointer', 'width': '100%'}),
                         ], className='tp-field tp-auto'),
                     ], className='tp-controls'),
+                    html.Div([
+                        html.Div([
+                            html.Label("Play for", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            dcc.RadioItems(id='tp-mode', className='seg', value='points',
+                                           persistence=True, persistence_type='local',
+                                           options=[{'label': 'Most points', 'value': 'points'},
+                                                    {'label': 'Catch rivals', 'value': 'chase'},
+                                                    {'label': 'Protect lead', 'value': 'protect'}]),
+                        ], className='tp-field tp-auto'),
+                        html.Div([
+                            html.Label("Rivals: mini-league ID (optional)", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            dcc.Input(id='tp-league', type='number', placeholder='Blank = top managers',
+                                      inputMode='numeric', persistence=True, persistence_type='local',
+                                      style={'width': '100%', 'padding': '8px'}),
+                        ], className='tp-field'),
+                    ], className='tp-controls', style={'marginTop': '14px'}),
+                    html.Div([
+                        html.Div([
+                            html.Label("Never sell", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            dcc.Dropdown(id='tp-keep', options=[], multi=True, placeholder='Players to keep',
+                                         persistence=True, persistence_type='local'),
+                        ], className='tp-field tp-wide'),
+                        html.Div([
+                            html.Label("Never buy", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            dcc.Dropdown(id='tp-avoid', options=[], multi=True, placeholder='Players to avoid',
+                                         persistence=True, persistence_type='local'),
+                        ], className='tp-field tp-wide'),
+                    ], className='tp-controls', style={'marginTop': '14px'}),
                     html.Div(id='tp-apply-msg'),
                     dcc.Loading(html.Div(id='tp-plan-result'), type='circle', color=COLORS['primary']),
                 ], style=CARD_STYLE),
@@ -14599,6 +14786,15 @@ def _tp_label(r, pts=None):
 
 
 @callback(
+    [Output('tp-keep', 'options'), Output('tp-avoid', 'options')],
+    Input('tp-player-out', 'options'),
+    prevent_initial_call=True
+)
+def populate_keep_avoid_options(opts):
+    return opts or [], opts or []
+
+
+@callback(
     Output('tp-player-out', 'options'),
     Input('visit-transfer-planner', 'data'),
     prevent_initial_call=True
@@ -14833,7 +15029,8 @@ def _load_entry_squad(team_id, data):
     return ids, sell, float(eh.get('bank', 0) or 0) / 10.0, cur['id']
 
 
-def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits):
+def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits, mode='points', league_id=None,
+                      keep_ids=(), avoid_ids=()):
     def note(msg, colour=None):
         return html.P(msg, className='tp-hint', style={'color': colour or COLORS['text_light'], 'fontWeight': '600'})
     if not team_id:
@@ -14847,12 +15044,19 @@ def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits):
     gws = [g for g in range(first, first + int(n_gws or 5)) if g <= 38]
     if not gws:
         return note("No gameweeks left to plan this season.")
+    keep_ids = [int(i) for i in keep_ids or ()]
+    avoid_ids = [int(i) for i in avoid_ids or ()]
+    own_share, own_src, weights = {}, '', None
     try:
+        if mode in ('chase', 'protect'):
+            own_share, own_src = rival_ownership(data, league_id, team_id)
+            weights = rival_weights(own_share, mode)
         proj, info = planner_projections(data, gws, extra_ids=squad_ids)
-        pool = planner_pool(info, proj, squad_ids)
+        pool = [i for i in planner_pool(info, proj, squad_ids) if i not in set(avoid_ids) or i in squad_ids]
         plan = plan_transfers(proj.loc[pool], info.loc[pool], squad_ids, sell, bank,
                               int(free_transfers if free_transfers is not None else 1),
-                              max_hits=int(max_hits or 0))
+                              max_hits=int(max_hits or 0), keep_ids=keep_ids, avoid_ids=avoid_ids,
+                              weights=weights)
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -14878,11 +15082,22 @@ def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits):
         cls, title = 'good', f"Hold: no transfer beats rolling over {span}"
     else:
         cls, title = ('good' if gain >= 2 else 'meh'), f"{gain:+.1f} projected points over {span} vs no transfers"
+    extras = []
+    if weights:
+        extras.append((f"Playing to catch rivals: players few of {own_src} own count up to "
+                       f"{RIVAL_TILT * 50:.0f}% more" if mode == 'chase' else
+                       f"Playing to protect a lead: players most of {own_src} own count up to "
+                       f"{RIVAL_TILT * 50:.0f}% more") + " when choosing between similar options.")
+    if keep_ids or avoid_ids:
+        extras.append(" ".join(b for b in (
+            f"Never selling {len(keep_ids)} player{'s' if len(keep_ids) != 1 else ''}." if keep_ids else "",
+            f"Never buying {len(avoid_ids)} player{'s' if len(avoid_ids) != 1 else ''}." if avoid_ids else "") if b))
     head = html.Div([
         html.Div(title, className='tp-verdict-title'),
         html.Div(f"This plan: {net:.1f} pts after hits ({total_hits} hit{'s' if total_hits != 1 else ''}) | "
                  f"keeping your squad: {base_total:.1f} | free transfers left at the end: {plan['ft_end']}",
                  className='tp-verdict-sub'),
+        *[html.Div(t, className='tp-verdict-sub') for t in extras],
     ], className=f'tp-verdict {cls}')
 
     blocks = []
@@ -14905,7 +15120,9 @@ def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits):
                     html.Span(f" £{sell.get(o, info.at[o, 'price']):.1f}m", className='m'),
                     html.Br(),
                     html.Span("IN ", className='m'), html.Span(name.get(i, i), className='i'),
-                    html.Span(f" {club.get(i, '')} £{info.at[i, 'price']:.1f}m", className='m'),
+                    html.Span(f" {club.get(i, '')} £{info.at[i, 'price']:.1f}m"
+                              + (f" | {own_share.get(int(i), 0) * 100:.0f}% of {own_src}" if weights else ''),
+                              className='m'),
                 ], className='who'),
                 html.Div([
                     html.Button("Compare", id={'type': 'tp-compare', 'out': int(o), 'in': int(i)}, n_clicks=0,
@@ -14916,6 +15133,9 @@ def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits):
                 ], style={'display': 'flex', 'gap': '6px', 'flexWrap': 'wrap'}),
             ], className='tp-move'))
         diff = w['points'] - bpts
+        # Points this week's XI (captain twice) scores that rivals mostly don't have
+        lack = lambda i: proj.at[i, w['gw']] * (1 - own_share.get(int(i), 0))
+        rival_lack = sum(lack(i) for i in w['xi']) + (lack(w['captain']) if w['captain'] else 0)
         blocks.append(html.Div([
             html.Div([
                 html.Span(f"GW{w['gw']}", className='gw'),
@@ -14923,6 +15143,7 @@ def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits):
                 html.Span(f"{diff:+.1f} vs keeping", className='muted',
                           style={'color': COLORS['success_text'], 'fontWeight': '700'} if diff > 0.05 else None),
                 html.Span(f"Captain {name.get(w['captain'], '-')}", className='muted'),
+                (html.Span(f"{rival_lack:.1f} pts rivals mostly lack", className='muted') if weights else None),
                 html.Span(f"Bank £{w['bank']:.1f}m", className='muted'),
             ], className='tp-week-head'),
             html.Div(act, className='tp-week-act',
@@ -15191,12 +15412,14 @@ def analyse_chip_windows_view(n_clicks, team_id, horizon, league_id):
     Output('tp-plan-result', 'children'),
     Input('tp-plan-btn', 'n_clicks'),
     [State('tp-team-id', 'value'), State('tp-ft', 'value'), State('tp-plan-gws', 'value'),
-     State('tp-max-hits', 'value'), State('pending-transfers', 'data')],
+     State('tp-max-hits', 'value'), State('tp-mode', 'value'), State('tp-league', 'value'),
+     State('tp-keep', 'value'), State('tp-avoid', 'value'), State('pending-transfers', 'data')],
     prevent_initial_call=True
 )
 @with_pending
-def run_transfer_plan_view(n_clicks, team_id, free_transfers, n_gws, max_hits):
-    out = run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits)
+def run_transfer_plan_view(n_clicks, team_id, free_transfers, n_gws, max_hits, mode, league_id, keep_ids, avoid_ids):
+    out = run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits, mode or 'points', league_id,
+                            keep_ids or [], avoid_ids or [])
     note = pending_note_for(team_id)
     return html.Div([note, out]) if note else out
 
@@ -15581,6 +15804,23 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
     def when(g):
         return "this week" if g == first_gw else f"GW{g}"
 
+    # --- Wildcard (current set): best squad for a 6-week window, built for a
+    # Bench Boost the week after where that's possible
+    for p in plans[:1]:
+        p['wc'] = []
+        wcs, bbs = p['st'].get('wildcard'), p['st'].get('bboost')
+        if not wcs or wcs['used'] or not wcs['gws']:
+            continue
+        loaded = _load_entry_squad(team_id, data)
+        if isinstance(loaded, str):
+            continue
+        sq_ids, sell_p, bank_p, _cur = loaded
+        try:
+            p['wc'] = analyse_wildcard(data, sq_ids, sell_p, bank_p, wcs['gws'],
+                                       set(bbs['gws']) if bbs and not bbs['used'] else set())
+        except Exception as e:
+            print(f"  Chip planner: wildcard analysis failed: {e}")
+
     # --- "Boost your Bench Boost": swaps for the bench in the best BB week
     bank = float(_eh.get('bank', 0) or 0) / 10.0
     p5 = (dict(zip(dfa['id'], pd.to_numeric(dfa['proj_pts_5'], errors='coerce')))
@@ -15716,6 +15956,58 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
                 body.append(rivals_line(key))
         return html.Div(body, className='cp-card' + (' done' if c['used'] else ''))
 
+    def wc_bb_hint(p):
+        combos = [r for r in (p.get('wc') or []) if r.get('bb_week')]
+        if not combos:
+            return None
+        cb = max(combos, key=lambda r: r['gain'] + (r['bb_bench'] - (r['bb_current'] or 0)))
+        return html.Div(f"Or straight after a Wildcard in GW{cb['gw']}: a squad built for it has a bench "
+                        f"projecting {cb['bb_bench']:.1f} in GW{cb['bb_week']} (see Wildcard).", className='cp-meta')
+
+    def wildcard_card(st, res, first, back):
+        best = res[0]
+        worth = best['gain'] >= WILDCARD_WORTH
+        span = f"GW{best['gws'][0]}–{best['gws'][-1]}"
+        lines = [f"Changes {best['changes']} of your 15; the squad costs £{best['spend']:.1f}m of your "
+                 f"£{best['budget']:.1f}m. Compared with making no transfers, so your free transfers would "
+                 f"win some of this back."]
+        if not worth:
+            lines = [f"The best week ({when(best['gw'])}) gains only {best['gain']:+.1f} over {span}. A Wildcard "
+                     f"pays off when your squad needs many changes, or before a run of doubles."]
+        others = [r for r in res[1:]]
+        nxt = ("Other weeks: " + ", ".join(f"GW{r['gw']} {r['gain']:+.1f}" for r in others)) if others else None
+        extra = []
+        combos = [r for r in res if r.get('bb_week')]
+        if combos:
+            cb = max(combos, key=lambda r: r['gain'] + (r['bb_bench'] - (r['bb_current'] or 0)))
+            extra.append(html.Div([
+                html.Div(f"Wildcard GW{cb['gw']} → Bench Boost GW{cb['bb_week']}", className='cp-boost-head'),
+                html.Div(f"The Wildcard squad is built so its bench plays too: the bench projects "
+                         f"{cb['bb_bench']:.1f} in GW{cb['bb_week']}, against {cb['bb_current']:.1f} for your "
+                         f"current bench. The Wildcard itself gains {cb['gain']:+.1f} over "
+                         f"GW{cb['gws'][0]}–{cb['gws'][-1]}.", className='cp-why'),
+            ], className='cp-boost'))
+        if worth or combos:
+            show = cb if combos and not worth else best
+            order_pos = {'GKP': 0, 'DEF': 1, 'MID': 2, 'FWD': 3}
+            xi1 = set(show['weeks'][0]['xi'])
+            rows = sorted(show['squad'], key=lambda i: (order_pos.get(show['positions'].get(i), 9),
+                                                        -show['prices'].get(i, 0)))
+            extra.append(html.Details([
+                html.Summary(f"Wildcard squad for GW{show['gw']}"),
+                html.Div([html.Div([
+                    html.Span(show['positions'].get(i, ''), style={'display': 'inline-block', 'width': '40px',
+                                                                    'color': COLORS['text_light'], 'fontSize': '12px'}),
+                    html.Span(show['names'].get(i, i), style={'fontWeight': '600' if i in xi1 else '400'}),
+                    html.Span(f"  {show['clubs'].get(i, '')} £{show['prices'].get(i, 0):.1f}m",
+                              style={'color': COLORS['text_light'], 'fontSize': '13px'}),
+                ], style={'padding': '3px 0'}) for i in rows] +
+                    [html.Div("Bold: starts in the first week.", className='cp-meta')]),
+            ], className='lab-how', style={'marginTop': '10px'}))
+        return card(st, 'wildcard', f"Best: {when(best['gw'])}" if worth else "Hold", 'go' if worth else 'hold',
+                    f"{best['gain']:+.1f} pts over {span}" if worth else None, lines, nxt,
+                    rivals=first, back_later=back, extra=extra)
+
     def set_cards(p, first):
         st, out = p['st'], []
         back = first and len(plans) > 1
@@ -15731,7 +16023,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
                             f"Next best: GW{nxt['gw']} (+{nxt['bb_value']:.1f})" if nxt else None,
                             rivals=first, back_later=back,
                             extra=[html.Div(dgw_hint(st, 'bboost', best), className='cp-why cp-dgw')
-                                   if dgw_hint(st, 'bboost', best) else None, boost_block(p)]))
+                                   if dgw_hint(st, 'bboost', best) else None, boost_block(p), wc_bb_hint(p)]))
         if '3xc' in st:
             best, nxt = p['tc']
             opp = f" v {best['tc_opp']}" if best and best.get('tc_opp') else ""
@@ -15758,7 +16050,9 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
                                 ["No week in range stands out. Free Hits pay off in blank and double "
                                  "gameweeks, which usually appear later in the season."],
                                 rivals=first, back_later=back))
-        if 'wildcard' in st:
+        if 'wildcard' in st and p.get('wc'):
+            out.append(wildcard_card(st, p['wc'], first, back))
+        elif 'wildcard' in st:
             wc = st['wildcard']
             out.append(html.Div([
                 html.Div([html.Span('Wildcard', className='cp-name'),
@@ -15801,6 +16095,8 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
                               ('Free Hit', 'freehit', p['fh'][0] if p['fh_worth'] else None)):
             if r:
                 clash.setdefault(r['gw'], []).append(label)
+        if p.get('wc') and p['wc'][0]['gain'] >= WILDCARD_WORTH:
+            clash.setdefault(p['wc'][0]['gw'], []).append('Wildcard')
     clash_notes = [html.P(f"{' and '.join(v)} both point at GW{g}. Only one chip can be played a week, so play "
                           "the bigger one there and the other in its next-best week.", className='tp-hint',
                           style={'color': COLORS['warning_text'], 'fontWeight': '600'})
