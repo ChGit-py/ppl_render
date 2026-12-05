@@ -7730,12 +7730,37 @@ app.index_string = '''
             .tp-weeks td { padding: 9px 6px; border-bottom: 1px solid #f1ecf3; vertical-align: top; }
             .tp-weeks td.num { font-weight: 700; white-space: nowrap; }
             .tp-weeks td.win { background: #e6fff2; color: var(--green-ink); }
-            .mr-table td.gap { font-weight: 600; white-space: nowrap; }
+            .mr-table td.gap { font-weight: 600; white-space: normal; min-width: 150px; }
+            .mr-table td:first-child { white-space: nowrap; }
             .mr-table td.gap.behind { color: #c0264f; }
             .mr-table td.gap.ahead { color: var(--green-ink); }
             .mr-table tr.me td { background: #e6fff2; font-weight: 700; }
             .mr-table tr.mine td { background: #f6f1f8; }
             .mr-table tr.below td { color: var(--muted); }
+            .mt-wrap { margin: 2px 0 18px; }
+            .mt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+                       flex-wrap: wrap; font-size: 15px; margin-bottom: 6px; }
+            .mt-next-l { color: var(--muted); }
+            .mt-next-gap { color: var(--accent); font-weight: 700; }
+            .mt-track { position: relative; height: 112px; margin: 0 4px; }
+            .mt-line, .mt-fill { position: absolute; left: 0; top: 47px; height: 4px; border-radius: 2px; }
+            .mt-line { right: 0; background: var(--border); }
+            .mt-fill { background: var(--brand); }
+            .mt-mark { position: absolute; top: 14px; transform: translateX(-50%); display: flex;
+                       flex-direction: column; align-items: center; width: 56px; }
+            .mt-lab { font-size: 13px; font-weight: 700; color: var(--muted); line-height: 18px; }
+            .mt-tick { width: 3px; height: 18px; border-radius: 2px; background: #b3a9bc; margin: 6px 0; }
+            .mt-pts { font-size: 12.5px; color: var(--muted); }
+            .mt-mark.next .mt-lab { color: var(--brand); font-size: 14px; }
+            .mt-mark.next .mt-tick { background: var(--brand); }
+            .mt-mark.quiet .mt-lab, .mt-mark.quiet .mt-pts { visibility: hidden; }
+            @media (max-width: 700px) { .mt-mark.quiet-sm .mt-lab, .mt-mark.quiet-sm .mt-pts { visibility: hidden; } }
+            .mt-me { position: absolute; top: 40px; transform: translateX(-50%); display: flex;
+                     flex-direction: column; align-items: center; z-index: 2; }
+            .mt-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--brand);
+                      border: 3px solid #fff; box-shadow: 0 0 0 1px var(--brand); }
+            .mt-you { margin-top: 32px; font-size: 13.5px; font-weight: 800; color: var(--brand);
+                      white-space: nowrap; }
             .haul-row { margin: 4px 0 14px; }
             .haul-table td { vertical-align: top; }
             .haul-names { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-top: 2px; }
@@ -11836,6 +11861,63 @@ RANK_MILESTONES = (1, 10, 100, 1_000, 5_000, 10_000, 50_000, 100_000, 250_000, 5
                    1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000)
 
 
+# Milestones drawn on My Rank's track: the nearest below you and up to five above
+TRACK_MILESTONES = (100, 1_000, 10_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000,
+                    10_000_000)
+
+
+def _milestone_track(my_pts, marks):
+    """A points scale with each milestone rank at the points it holds now and
+    you on it. marks: [(rank, points)]. Labels that would collide are left
+    off (the table below has every number). None when there's nothing to draw."""
+    marks = sorted(((r, p) for r, p in marks if p is not None), key=lambda m: m[1])
+    if my_pts is None or not marks:
+        return None
+    lo, hi = min([p for _, p in marks] + [my_pts]), max([p for _, p in marks] + [my_pts])
+    span = max(hi - lo, 1)
+    pct = lambda v: 4 + (v - lo) / span * 92
+    nxt = min((m for m in marks if m[1] > my_pts), key=lambda m: m[1], default=None)
+    you = pct(my_pts)
+    # The next level always gets its label; others only where they won't touch
+    # one already placed: 15% of the width apart on a phone, 6% on wider screens
+    placed = {15: [pct(nxt[1])] if nxt else [], 6: [pct(nxt[1])] if nxt else []}
+    items = []
+    for r, p in marks:
+        x = pct(p)
+        is_next = bool(nxt and r == nxt[0])
+        fits = {}
+        for gap, at in placed.items():
+            fits[gap] = is_next or all(abs(x - q) >= gap for q in at)
+            if fits[gap] and not is_next:
+                at.append(x)
+        cls = ('mt-mark' + (' next' if is_next else '')
+               + ('' if fits[15] else ' quiet-sm' if fits[6] else ' quiet'))
+        items.append(html.Div([
+            html.Div(_rank_short(r), className='mt-lab'),
+            html.Div(className='mt-tick'),
+            html.Div(f"{p:,}", className='mt-pts'),
+        ], className=cls, style={'left': f"{x:.2f}%"}))
+    head = (html.Div([html.Span("Next level", className='mt-next-l'),
+                      html.Span([html.B(f"Top {_rank_short(nxt[0])}"),
+                                 html.Span(f" in {nxt[1] - my_pts:,} pt{'s' if nxt[1] - my_pts != 1 else ''}",
+                                           className='mt-next-gap')])], className='mt-head')
+            if nxt else
+            html.Div([html.Span("Next level", className='mt-next-l'),
+                      html.B("You're above every milestone shown")], className='mt-head'))
+    return html.Div([
+        head,
+        html.Div([
+            html.Div(className='mt-line'),
+            html.Div(className='mt-fill', style={'width': f"{you:.2f}%"}),
+            *items,
+            html.Div([html.Div(className='mt-dot'), html.Div(f"You {my_pts:,}", className='mt-you')],
+                     className='mt-me', style={'left': f"{you:.2f}%"}),
+        ], className='mt-track', role='img',
+           **{'aria-label': f"You are on {my_pts:,} points"
+                            + (f", {nxt[1] - my_pts:,} behind the top {_rank_short(nxt[0])}" if nxt else "")}),
+    ], className='mt-wrap')
+
+
 def _rank_short(n):
     return (f"{n // 1_000_000}M" if n >= 1_000_000 and n % 1_000_000 == 0 else
             f"{n // 1_000}k" if n >= 1_000 and n % 1_000 == 0 else f"{n:,}")
@@ -11970,7 +12052,10 @@ def render_my_rank(team_id, target):
     below = [rank + d for d in steps if not total or rank + d <= total]
     ms_above = sorted([m for m in RANK_MILESTONES if m < rank], reverse=True)[:4]
     ms_below = [m for m in RANK_MILESTONES if m > rank and (not total or m <= total)][:1]
-    wanted = sorted(set(above + [rank] + below + ms_above + ms_below + ([target] if target else [])))
+    tr_above = sorted([m for m in TRACK_MILESTONES if m < rank], reverse=True)[:5]
+    tr_below = [m for m in TRACK_MILESTONES if m > rank and (not total or m <= total)][:1]
+    wanted = sorted(set(above + [rank] + below + ms_above + ms_below + tr_above + tr_below
+                        + ([target] if target else [])))
     with ThreadPoolExecutor(max_workers=8) as ex:
         found = dict(zip(wanted, ex.map(fetch_overall_position, wanted)))
     my_pts = found[rank][0]
@@ -12027,11 +12112,13 @@ def render_my_rank(team_id, target):
     if target and target != rank:
         mrows.append(mrow(f"Rank {target:,} (yours to compare)", target, 'mine'))
     mrows += [mrow(f"Top {_rank_short(m)}", m, 'below') for m in ms_below]
+    track = _milestone_track(my_pts, [(m, found.get(m, (None,))[0]) for m in tr_below + tr_above])
     miles = html.Div([
         html.Div([html.Div([html.H3("Milestones"),
                             html.P(f"Points held by the manager at each rank right now, against your "
                                    f"{my_pts:,}." if my_pts is not None else "Points at each rank right now.")])],
                  className='lab-card-head'),
+        track,
         html.Div(html.Table([html.Thead(html.Tr([html.Th('Rank'), html.Th('Points'), html.Th('vs you')])),
                              html.Tbody(mrows)], className='tp-weeks mr-table'), className='chart-scroll'),
     ], style=CARD_STYLE) if mrows else None
