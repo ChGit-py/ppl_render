@@ -5566,6 +5566,42 @@ TABLE_STYLE_DATA = {
     'backgroundColor': 'white',
 }
 
+# Signals in tables are shown as bold coloured text rather than pale cell shading.
+_SIGNAL_TEXT = {'#e6fff2': '#0b7a4d', '#b9f5d3': '#0b7a4d', '#fde8ef': '#b3261e', '#fff8e1': '#8a5a00'}
+_STRIPES = {'#fafafa', '#f8f9fa'}
+
+
+def _table(**kw):
+    """DataTable with the app's shared polish: no zebra stripes, signals as bold coloured text,
+    numbers right-aligned, and on wide tables the first column fixed while the rest scroll."""
+    cols = kw.get('columns') or []
+    numeric = [c['id'] for c in cols if c.get('type') == 'numeric']
+
+    sdc = []
+    for rule in kw.get('style_data_conditional') or []:
+        cond = rule.get('if', {})
+        bg = str(rule.get('backgroundColor', '')).lower()
+        if cond.get('row_index') == 'odd' and bg in _STRIPES:
+            continue
+        if 'column_id' in cond and bg in _SIGNAL_TEXT:
+            rule = {k: v for k, v in rule.items() if k != 'backgroundColor'}
+            rule.setdefault('color', _SIGNAL_TEXT[bg])
+            rule['fontWeight'] = '700'
+        sdc.append(rule)
+    if 'style_data_conditional' in kw:
+        kw['style_data_conditional'] = sdc
+
+    scc = list(kw.get('style_cell_conditional') or [])
+    aligned = {r.get('if', {}).get('column_id') for r in scc if 'textAlign' in r}
+    scc += [{'if': {'column_id': c}, 'textAlign': 'right'} for c in numeric if c not in aligned]
+    if scc:
+        kw['style_cell_conditional'] = scc
+
+    if len(cols) >= 7 and 'fixed_columns' not in kw:
+        kw['fixed_columns'] = {'headers': True, 'data': 1}
+        kw['style_table'] = {'minWidth': '100%', **(kw.get('style_table') or {})}
+    return dash_table.DataTable(**kw)
+
 # =============================================================================
 # FETCH AND PROCESS DATA €” WRAPPED FOR AUTO-REFRESH
 # =============================================================================
@@ -7768,6 +7804,20 @@ app.index_string = '''
             @media (max-width: 700px) { .mr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
             .tp-weeks .fx { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
             .tp-hint { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
+            .dash-table-container td.dash-cell { font-variant-numeric: tabular-nums; }
+            .dash-table-container .show-hide { display: inline-block; margin: 0 0 10px; font: 600 13.5px inherit;
+                border: 1px solid #d3ccda; border-radius: 8px; padding: 8px 12px; background: #fff;
+                color: var(--brand); cursor: pointer; }
+            .page-intro .filter-bar { margin: 16px 0 0; }
+            .page-intro .page-how { margin-top: 10px; }
+            .card-h { margin: 0 0 4px; font-size: 1.17em; color: var(--brand); }
+            .card-h + .dash-table-container, .card-h + .dash-graph, .card-h + div { margin-top: 12px; }
+            .card-p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+            .filter-bar { background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 16px;
+                          padding: 16px 18px; margin-bottom: 20px; box-shadow: var(--shadow); }
+            .f-label { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 6px; color: var(--text, #1c1221); }
+            .f-input { width: 100%; box-sizing: border-box; height: 38px; padding: 0 10px; border-radius: 8px;
+                       border: 1px solid #d3ccda; font: inherit; }
             .pending-note { background: #fff7e0; border: 1px solid #f0d58a; color: #5c4400; border-radius: 10px;
                             padding: 10px 14px; font-size: 14px; font-weight: 600; margin: 0 0 14px; }
             .pt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -8503,9 +8553,55 @@ SECTION_PAGES = {sec: [p for p, _ in pages] for sec, _, pages in NAV_SECTIONS}
 PAGE_SECTION = {p: sec for sec, pages in SECTION_PAGES.items() for p in pages}
 
 
-def _page_heading(title, desc):
-    """Title and one-line description at the top of a page (styled as .page-intro)."""
-    return html.Div([html.H3(title), html.P(desc)], className='page-intro')
+def _page_heading(title, desc, how=None, extra=None, how_title="How it works"):
+    """Title and one-line description at the top of a page (styled as .page-intro).
+    Longer explanation folds away under `how`; `extra` (controls, legends) sits below."""
+    kids = [html.H3(title), html.P(desc)]
+    if how:
+        kids.append(html.Details([html.Summary(how_title), *how], className='lab-how page-how'))
+    if extra:
+        kids += list(extra)
+    return html.Div(kids, className='page-intro')
+
+
+def _field(label, control, cls='tp-field'):
+    """One labelled control in a filter bar."""
+    return html.Div([html.Label(label, className='f-label'), control], className=cls)
+
+
+def _filter_bar(*fields):
+    """The same filter bar on every page."""
+    return html.Div(list(fields), className='tp-controls filter-bar')
+
+
+def _card(title, desc, *children, how=None, how_title="How to read this"):
+    """Card with the standard heading and one-line description; longer
+    explanation folded away in How to read this."""
+    body = [html.Div([html.Div([html.H3(title), html.P(desc) if desc else None])], className='lab-card-head'),
+            *children]
+    if how:
+        body.append(html.Details([html.Summary(how_title), *(how if isinstance(how, list) else [html.P(how)])],
+                                 className='lab-how'))
+    return html.Div(body, style=CARD_STYLE)
+
+
+def _price_dropdown(id_, value=16):
+    """Max price as a dropdown (sliders are fiddly with a thumb). Same values as the old slider."""
+    opts = [{'label': 'Any price', 'value': 16}] + [{'label': f"Up to £{v:g}m", 'value': v}
+                                                    for v in (4.5, 5, 5.5, 6, 6.5, 7, 8, 9, 10, 11, 12, 13)]
+    return dcc.Dropdown(id=id_, options=opts, value=value, clearable=False, searchable=False)
+
+
+def _table_polish(numeric_ids, hidden=()):
+    """Player column stays put while you scroll sideways; numbers right-aligned in
+    fixed-width digits; extra columns tucked behind 'Show more columns'."""
+    return dict(
+        fixed_columns={'headers': True, 'data': 1},
+        style_table={'minWidth': '100%', 'overflowX': 'auto'},
+        style_cell_conditional=[{'if': {'column_id': c}, 'textAlign': 'right'} for c in numeric_ids]
+                               + [{'if': {'column_id': 'web_name'}, 'fontWeight': '600', 'minWidth': '120px'}],
+        hidden_columns=list(hidden),
+    )
 
 
 def _section_button(sec, label):
@@ -8607,8 +8703,9 @@ app.layout = html.Div([
             # =================================================================
             html.Div(id='page-shot-profiles', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Team Shot Profiles", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Team shot profiles',
+                        "Where each team makes its chances and where it gives them away, from every non-penalty shot.",
+                        how=[
                         html.P([
                             "Where each team creates its chances and where it gives them away, from every "
                             "non-penalty shot this season (Understat shot locations). The pitch maps show the "
@@ -8617,18 +8714,19 @@ app.layout = html.Div([
                             "), split into set pieces, crosses and open play by channel. Bars are shrunk "
                             "towards the league average until a team has enough matches, so early-season "
                             "extremes are damped rather than taken at face value."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '0'}),
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                    ),
                     html.Div(id='sp-status'),
                     html.Div([
                         html.Div([
                             html.Div([
-                                html.Label("Team", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Team", className='f-label'),
                                 dcc.Dropdown(id='sp-team', options=[{'label': t, 'value': t} for t in sorted_teams],
                                              value=sorted_teams[0] if sorted_teams else None, clearable=False),
                             ], style={'flex': '1 1 200px', 'minWidth': '180px', 'padding': '0 10px 12px'}),
                             html.Div([
-                                html.Label("Show", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Show", className='f-label'),
                                 dcc.Dropdown(id='sp-show', clearable=False, value='all', options=[
                                     {'label': 'All shots', 'value': 'all'},
                                     {'label': 'On target', 'value': 'on_target'},
@@ -8637,7 +8735,7 @@ app.layout = html.Div([
                                 ]),
                             ], style={'flex': '1 1 180px', 'minWidth': '160px', 'padding': '0 10px 12px'}),
                             html.Div([
-                                html.Label("Matches", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Matches", className='f-label'),
                                 dcc.Dropdown(id='sp-recent', clearable=False, value=0, options=[
                                     {'label': 'Whole season', 'value': 0},
                                     {'label': 'Last 10', 'value': 10},
@@ -8645,10 +8743,10 @@ app.layout = html.Div([
                                     {'label': 'Last 3', 'value': 3},
                                 ]),
                             ], style={'flex': '1 1 150px', 'minWidth': '140px', 'padding': '0 10px 12px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'}),
+                        ], className='tp-controls'),
                         html.Div([
                             html.Div([
-                                html.Label("Routes", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Routes", className='f-label'),
                                 dcc.Checklist(id='sp-routes', value=['open', 'cross', 'sp'], inline=True,
                                               options=[{'label': ' Open play', 'value': 'open'},
                                                        {'label': ' Crosses', 'value': 'cross'},
@@ -8656,7 +8754,7 @@ app.layout = html.Div([
                                               labelStyle={'marginRight': '16px'}),
                             ], style={'flex': '1 1 260px', 'padding': '0 10px 8px'}),
                             html.Div([
-                                html.Label("Display", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Display", className='f-label'),
                                 dcc.RadioItems(id='sp-display', value='shots', inline=True,
                                                options=[{'label': ' Individual shots', 'value': 'shots'},
                                                         {'label': ' Heatmap (xG per match)', 'value': 'heat'}],
@@ -8698,11 +8796,10 @@ app.layout = html.Div([
                         ], style={**CARD_STYLE, 'flex': '1 1 340px', 'minWidth': '300px'}),
                     ], style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '20px'}),
                     html.Div([
-                        html.H4("All Teams", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H4("All Teams", className='card-h'),
                         html.P("Raw per-match figures (not shrunk). Conceded-side splits are from the defending "
-                               "team's point of view and cover open play only.",
-                               style={'color': COLORS['text_light'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                               "team's point of view and cover open play only.", className='card-p'),
+                        _table(
                             id='sp-team-table', data=[],
                             columns=[
                                 {'name': 'Team', 'id': 'team'},
@@ -8730,8 +8827,9 @@ app.layout = html.Div([
 
             html.Div(id='page-matchups', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Matchup Finder", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Matchup finder',
+                        "Fixtures where one side's way of attacking suits the other side's weak spots.",
+                        how=[
                         html.P([
                             "FDR and expected goals rate each fixture by overall strength. This asks a different "
                             "question: ", html.Strong("does this attack's style suit this defence's weaknesses?"),
@@ -8740,28 +8838,30 @@ app.layout = html.Div([
                             "(or less) xG the matchup should produce than strength alone suggests, e.g. a "
                             "cross-heavy attack meeting a defence that leaks crosses. The tag shows the biggest "
                             "single edge."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div(id='mu-validation'),
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                        extra=[
+html.Div(id='mu-validation'),
+                        ],
+                    ),
                     html.Div(id='mu-status'),
                     html.Div([
                         html.Div([
-                            html.Label("Gameweeks ahead", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                            dcc.Slider(id='mu-gws', min=1, max=6, step=1, value=4,
-                                       marks={i: str(i) for i in range(1, 7)}),
-                        ], style={'flex': '0 1 320px', 'minWidth': '220px', 'padding': '0 10px'}),
+                            html.Label("Gameweeks ahead", className='f-label'),
+                            dcc.RadioItems(id='mu-gws', className='seg', value=4,
+                                           options=[{'label': str(i), 'value': i} for i in range(1, 7)]),
+                        ], className='tp-field tp-auto'),
                         html.Div([
-                            html.Label("Position (target lists)", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Position (target lists)", className='f-label'),
                             dcc.Dropdown(id='mu-position', options=[{'label': 'All', 'value': 'All'}] +
                                          [{'label': p, 'value': p} for p in ['DEF', 'MID', 'FWD']],
                                          value='All', clearable=False),
-                        ], style={'flex': '0 1 200px', 'minWidth': '150px', 'padding': '0 10px'}),
+                        ], className='tp-field tp-narrow'),
                         html.Div([
-                            html.Label("Min. minutes", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Min. minutes", className='f-label'),
                             dcc.Input(id='mu-minutes', type='number', value=DEF_MINS_LO, min=0, step=50,
-                                      style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                             'border': '1px solid #ccc'}),
-                        ], style={'flex': '0 1 140px', 'minWidth': '100px', 'padding': '0 10px'}),
+                                      className='f-input'),
+                        ], className='tp-field tp-narrow'),
                     ], style={**CARD_STYLE, 'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'}),
                     html.Div([
                         html.H3("Style Fit by Fixture", style={'color': COLORS['primary'], 'marginBottom': '4px'}),
@@ -8773,12 +8873,11 @@ app.layout = html.Div([
                                  className='chart-scroll'),
                     ], style=CARD_STYLE),
                     html.Div([
-                        html.H4("Set-Piece Targets", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H4("Set-Piece Targets", className='card-h'),
                         html.P("Players who get on the end of (or deliver) set-piece chances, facing defences that "
                                "concede them. Opponent index: 1.0 = league-average set-piece defence, 1.4 = concedes "
-                               "40% more. Horizon SP xGI = their set-piece threat per 90 x the opponent indices.",
-                               style={'color': COLORS['text_light'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                               "40% more. Horizon SP xGI = their set-piece threat per 90 x the opponent indices.", className='card-p'),
+                        _table(
                             id='mu-sp-table', data=[],
                             columns=[
                                 {'name': 'Player', 'id': 'web_name'},
@@ -8799,12 +8898,11 @@ app.layout = html.Div([
                         ),
                     ], style=CARD_STYLE),
                     html.Div([
-                        html.H4("Flank Targets", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H4("Flank Targets", className='card-h'),
                         html.P("Wide players and attacking full-backs whose side of the pitch lines up with where "
                                "their opponents leak chances. Flank edge = how much their output should rise (or "
-                               "fall) over the horizon, weighted by how much of their shooting comes down that side.",
-                               style={'color': COLORS['text_light'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                               "fall) over the horizon, weighted by how much of their shooting comes down that side.", className='card-p'),
+                        _table(
                             id='mu-flank-table', data=[],
                             columns=[
                                 {'name': 'Player', 'id': 'web_name'},
@@ -8836,36 +8934,37 @@ app.layout = html.Div([
 
             html.Div(id='page-chance-quality', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Chance Quality", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Chance quality',
+                        "Who gets the best chances, not just the most: shot quality, box share and big chances.",
+                        how=[
                         html.P([
                             "Two players with the same xG can get there very differently: lots of speculative long "
                             "shots, or a few chances from six yards. ", html.Strong("xG per shot"), ", box share and ",
                             html.Strong("big chances"), " (xG 0.30+) show who gets into the positions that produce "
                             "hauls; the creation columns show who sets them up, and how (crosses, set pieces). "
                             "Non-penalty throughout, so penalty takers aren't flattered."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '0'}),
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                    ),
                     html.Div(id='cq-status'),
                     html.Div([
                         html.Div([
-                            html.Label("Position", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Position", className='f-label'),
                             dcc.Dropdown(id='cq-position', options=[{'label': 'All', 'value': 'All'}] +
                                          [{'label': p, 'value': p} for p in ['DEF', 'MID', 'FWD']],
                                          value='All', clearable=False),
-                        ], style={'flex': '0 1 200px', 'minWidth': '150px', 'padding': '0 10px'}),
+                        ], className='tp-field tp-narrow'),
                         html.Div([
-                            html.Label("Team", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Team", className='f-label'),
                             dcc.Dropdown(id='cq-team', options=[{'label': 'All', 'value': 'All'}] +
                                          [{'label': t, 'value': t} for t in sorted_teams],
                                          value='All', clearable=False),
-                        ], style={'flex': '0 1 240px', 'minWidth': '150px', 'padding': '0 10px'}),
+                        ], className='tp-field tp-narrow'),
                         html.Div([
-                            html.Label("Min. minutes", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Min. minutes", className='f-label'),
                             dcc.Input(id='cq-minutes', type='number', value=DEF_MINS_LO, min=0, step=50,
-                                      style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                             'border': '1px solid #ccc'}),
-                        ], style={'flex': '0 1 140px', 'minWidth': '100px', 'padding': '0 10px'}),
+                                      className='f-input'),
+                        ], className='tp-field tp-narrow'),
                     ], style={**CARD_STYLE, 'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'}),
                     html.Div([
                         html.H3("Quality vs Volume", style={'color': COLORS['primary'], 'marginBottom': '4px'}),
@@ -8875,8 +8974,8 @@ app.layout = html.Div([
                         dcc.Graph(id='cq-scatter', config={'displayModeBar': False}),
                     ], style=CARD_STYLE),
                     html.Div([
-                        html.H4("Player Chance Profiles", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        html.H4("Player Chance Profiles", className='card-h'),
+                        _table(
                             id='cq-table', data=[],
                             columns=[
                                 {'name': 'Player', 'id': 'web_name'},
@@ -8922,13 +9021,13 @@ app.layout = html.Div([
                 html.Div([
                     html.Div([
                         html.Div([
-                            html.Label("FPL team ID", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("FPL team ID", className='f-label'),
                             dcc.Input(id='mr-team-id', type='number', placeholder='e.g. 1234567', debounce=True,
                                       inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
                         ], className='tp-field'),
                         html.Div([
                             html.Label("Compare with a rank (optional)",
-                                       style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                       className='f-label'),
                             dcc.Input(id='mr-target', type='number', placeholder='e.g. 100000', min=1, step=1,
                                       debounce=True, inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
                         ], className='tp-field'),
@@ -8949,53 +9048,41 @@ app.layout = html.Div([
             # DEFCON BONUS PAGE
             html.Div(id='page-defcon-bonus', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Understanding Defensive Contribution Bonuses",
-                                style={'color': COLORS['primary'], 'marginBottom': '12px'}),
-                        html.P(["Players earn ", html.Strong("2 bonus points"), " when they hit the defcon threshold: ",
-                                html.Strong(f"{DEF_THR}+ for DEF"), " or ", html.Strong(f"{MID_THR}+ for MID/FWD"),
-                                " in a single match."],
-                               style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div([html.Span(f"Target: {DEF_THR} DEFCON/90 (DEF) | {MID_THR} DEFCON/90 (MID/FWD)",
-                                            style={'backgroundColor': COLORS['secondary'],
-                                                   'color': COLORS['primary'], 'padding': '8px 16px',
-                                                   'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%', 'fontWeight': '600'})])
-                    ], className='page-intro'),
+                    _page_heading('Defensive contribution bonus',
+                        f"Defenders earn 2 bonus points for {DEF_THR}+ defensive contributions in a match; midfielders and forwards for {MID_THR}+.",
+                    ),
 
                     html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='bonus-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                           [{'label': p, 'value': p} for p in
                                                                            ['DEF', 'MID', 'FWD']], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='bonus-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                       [{'label': t, 'value': t} for t in
                                                                        sorted(df['team_name'].unique())], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='bonus-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'£{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True})
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('bonus-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='bonus-minutes', type='number', value=DEF_MINS_HI, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                                          className='f-input')
+                            ], className='tp-field'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     html.Div([
                         html.H3("Defcon Per 90 vs Bonus Threshold",
@@ -9004,7 +9091,7 @@ app.layout = html.Div([
                             f"Purple line = DEF threshold ({DEF_THR}). Pink line = MID/FWD threshold ({MID_THR}). "
                             "Players above consistently earn defcon bonuses.",
                             style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='bonus-scatter')
+                        dcc.Graph(id='bonus-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
@@ -9013,12 +9100,12 @@ app.layout = html.Div([
                         html.P(
                             f"How far above or below their position threshold (DEF: {DEF_THR}, MID/FWD: {MID_THR}) each player averages.",
                             style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='bonus-bar')
+                        dcc.Graph(id='bonus-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Defcon Bonus Rankings", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        html.H4("Defcon Bonus Rankings", className='card-h'),
+                        _table(
                             id='bonus-table',
                             data=[],
                             columns=[
@@ -9058,74 +9145,63 @@ app.layout = html.Div([
             html.Div(id='page-bonus-consistency', style={'display': 'none'}, children=[
                 html.Div([
                     # Explanation Card
-                    html.Div([
-                        html.H3("DEFCON Bonus Consistency Analysis",
-                                style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Defcon bonus consistency',
+                        "How often each player actually hits the defcon threshold in a match (games of 60+ minutes only).",
+                        how=[
                         html.P([
                             "This shows how ", html.Strong("consistently"),
                             f" players hit their defcon bonus threshold in individual matches. ",
                             "A player averaging the threshold per 90 minutes might be inconsistent (20 one week, 0 the next) vs someone who reliably hits it most games."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div([
-                            html.Span("Based on games with a minimum of 60 minutes played",
-                                      style={'backgroundColor': COLORS['secondary'],
-                                             'color': COLORS['primary'], 'padding': '8px 16px', 'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%',
-                                             'fontWeight': '600'})
-                        ])
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                    ),
 
                     # Filters
                     html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='consistency-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                                 [{'label': p, 'value': p} for p in
                                                                                  ['DEF', 'MID', 'FWD']], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='consistency-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                             [{'label': t, 'value': t} for t in
                                                                              sorted(df['team_name'].unique())],
                                              value='All', clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='consistency-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'£{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('consistency-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. games",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='consistency-games', type='number', value=DEF_MIN_GAMES, min=1, step=1,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
+                                          className='f-input')
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='consistency-minutes', type='number', value=DEF_MINS_LO, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                                          className='f-input')
+                            ], className='tp-field'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     # Chart - Hit Rate Distribution
                     html.Div([
-                        html.H3("Bonus Hit Rate by Player", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H3("Bonus Hit Rate by Player", className='card-h'),
                         html.P(
                             f"Percentage of APPEARANCES where the player hit their bonus threshold "
-                            f"(DEF: {DEF_THR}+, MID/FWD: {MID_THR}+).",
-                            style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='consistency-bar')
+                            f"(DEF: {DEF_THR}+, MID/FWD: {MID_THR}+).", className='card-p'),
+                        dcc.Graph(id='consistency-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     # Scatter - Hit Rate vs Avg Defcon
@@ -9138,14 +9214,14 @@ app.layout = html.Div([
                             "requirement, so every appearance counts \u2014 the '60+ mins' column shows how "
                             "many were full games.",
                             style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='consistency-scatter')
+                        dcc.Graph(id='consistency-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     # Table
                     html.Div([
                         html.H4("Bonus Consistency Rankings",
                                 style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        _table(
                             id='consistency-table',
                             data=[],
                             columns=[
@@ -9194,50 +9270,46 @@ app.layout = html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='defcon-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                            [{'label': p, 'value': p} for p in
                                                                             ['DEF', 'MID', 'FWD']], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='defcon-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                        [{'label': t, 'value': t} for t in
                                                                         sorted(df['team_name'].unique())], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='defcon-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'£{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('defcon-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='defcon-minutes', type='number', value=DEF_MINS_LO, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                                          className='f-input')
+                            ], className='tp-field'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     html.Div([
                         html.H3("Actual vs Expected Defensive Contributions",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P("Players above the diagonal are outperforming expectations.",
                                style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='defcon-scatter')
+                        dcc.Graph(id='defcon-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
                         html.H4("Top Defensive Contributors",
                                 style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        _table(
                             id='defcon-table',
                             data=[],
                             columns=[
@@ -9282,49 +9354,45 @@ app.layout = html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='xg-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                        [{'label': p, 'value': p} for p in
                                                                         ['GKP', 'DEF', 'MID', 'FWD']], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='xg-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                    [{'label': t, 'value': t} for t in
                                                                     sorted(df['team_name'].unique())], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='xg-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'£{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('xg-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='xg-minutes', type='number', value=DEF_MINS_LO, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                                          className='f-input')
+                            ], className='tp-field'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     html.Div([
                         html.H3("Goals Scored vs Expected Goals",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P("See who is outperforming and underperforming their expected goals.",
                                style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='xg-scatter')
+                        dcc.Graph(id='xg-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("xG Differentials", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        html.H4("xG Differentials", className='card-h'),
+                        _table(
                             id='xg-table',
                             data=[],
                             columns=[
@@ -9364,174 +9432,88 @@ app.layout = html.Div([
             # UNDERLYING NUMBERS TAB
             # UNDERLYING NUMBERS PAGE
             html.Div(id='page-underlying', style={'display': 'none'}, children=[
-                html.Div([
-                    # Explanation
-                    html.Div([
-                        html.H3("Player Underlying Numbers", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
-                        html.P([
-                            "Actual returns are noisy. A player can blank for weeks then bag a hat trick. ",
-                            html.Strong("Underlying numbers"), " (xG, xA, threat, creativity) measure the ",
-                            html.Strong("quality and volume of chances"), " a player is involved in, which is a far better predictor of future points. ",
-                            "Look for players with strong per-90 rates who are ", html.Strong("underperforming their xGI"),
-                            " they're due a correction upward."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div([
-                            html.Span("All stats normalised per 90 minutes for fair comparison",
-                                      style={'backgroundColor': COLORS['secondary'], 'color': COLORS['primary'],
-                                             'padding': '8px 16px', 'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%', 'fontWeight': '600'})
-                        ])
-                    ], className='page-intro'),
-
-                    # Filters
-                    html.Div([
-                        html.Div([
-                            html.Div([
-                                html.Label("Position", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Dropdown(id='under-position', options=[{'label': 'All', 'value': 'All'}] +
-                                             [{'label': p, 'value': p} for p in ['GKP', 'DEF', 'MID', 'FWD']], value='All', clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
-                            html.Div([
-                                html.Label("Team", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Dropdown(id='under-team', options=[{'label': 'All', 'value': 'All'}] +
-                                             [{'label': t, 'value': t} for t in sorted(df['team_name'].unique())], value='All', clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
-                            html.Div([
-                                html.Label("Max. price (£m)", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='under-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'£{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True})
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
-                            html.Div([
-                                html.Label("Min. minutes", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Input(id='under-minutes', type='number', value=DEF_MINS_HI, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px', 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
-
-                    # Scatter — xGI/90 vs actual GI/90
-                    html.Div([
-                        html.H3("Actual vs Expected Goal Involvements (per 90)", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("Players below the diagonal are underperforming their underlying numbers",
-                               style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='under-scatter')
-                    ], style=CARD_STYLE),
-
-                    # Table
-                    html.Div([
-                        html.H4("Underlying Numbers Scouting Report", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
-                            id='under-table',
-                            data=[],
-                            columns=[
+                _page_heading("Underlying numbers",
+                              "Chance quality per 90 minutes: a steadier guide to future points than goals and assists so far."),
+                _filter_bar(
+                    _field("Position", dcc.Dropdown(id='under-position', options=[{'label': 'All', 'value': 'All'}] +
+                           [{'label': p, 'value': p} for p in ['GKP', 'DEF', 'MID', 'FWD']], value='All', clearable=False)),
+                    _field("Team", dcc.Dropdown(id='under-team', options=[{'label': 'All', 'value': 'All'}] +
+                           [{'label': t, 'value': t} for t in sorted(df['team_name'].unique())], value='All', clearable=False)),
+                    _field("Max price", _price_dropdown('under-price')),
+                    _field("Min minutes", dcc.Input(id='under-minutes', type='number', value=DEF_MINS_HI, min=0, step=10,
+                                                    debounce=True, inputMode='numeric', className='f-input'), 'tp-field tp-narrow'),
+                ),
+                _card("Goal involvements: actual v expected", "Per 90 minutes. Below the line: scoring less than their chances suggest.",
+                      dcc.Graph(id='under-scatter', config={'displayModeBar': False}),
+                      how=[html.P("Goals and assists are noisy: a player can blank for weeks, then score three. Expected "
+                                  "goals (xG) and assists (xA) measure the quality and number of chances he's involved in, "
+                                  "which predicts future points better."),
+                           html.P("A gap between actual and expected over a few hundred minutes is mostly luck, so treat "
+                                  "it as a hint, not a promise of a turnaround. Penalties count in xG, which flatters "
+                                  "penalty takers.")]),
+                _card("Scouting report", "Top 50 by expected goal involvements per 90. Tap a heading to sort; on a phone, swipe sideways for more.",
+                      _table(
+                          id='under-table', data=[],
+                          columns=[
                                 {'name': 'Player', 'id': 'web_name'},
                                 {'name': 'Team', 'id': 'team_name'},
                                 {'name': 'Pos', 'id': 'position'},
-                                {'name': 'Price', 'id': 'price', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                                {'name': 'Mins', 'id': 'minutes', 'type': 'numeric', 'format': {'specifier': ','}},
-                                {'name': 'xGI/90', 'id': 'xgi_per_90', 'type': 'numeric', 'format': {'specifier': '.2f'}},
-                                {'name': 'GI/90', 'id': 'gi_per_90', 'type': 'numeric', 'format': {'specifier': '.2f'}},
-                                {'name': 'xGI Diff', 'id': 'xgi_diff_per_90', 'type': 'numeric', 'format': {'specifier': '+.2f'}},
-                                {'name': 'xG/90', 'id': 'xg_per_90', 'type': 'numeric', 'format': {'specifier': '.2f'}},
-                                {'name': 'xA/90', 'id': 'xa_per_90', 'type': 'numeric', 'format': {'specifier': '.2f'}},
-                                {'name': 'Threat/90', 'id': 'threat_per_90', 'type': 'numeric', 'format': {'specifier': '.0f'}},
-                                {'name': 'Create/90', 'id': 'creativity_per_90', 'type': 'numeric', 'format': {'specifier': '.0f'}},
-                                {'name': 'ICT/90', 'id': 'ict_per_90', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                                {'name': 'BPS/90', 'id': 'bps_per_90', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                                {'name': 'Form', 'id': 'form', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                                {'name': 'Own%', 'id': 'ownership', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                            ],
-                            sort_action='native',
-                            page_size=20,
-                            style_cell=TABLE_STYLE_CELL,
-                            style_header=TABLE_STYLE_HEADER,
-                            style_data=TABLE_STYLE_DATA,
-                            style_data_conditional=[
-                                {'if': {'row_index': 'odd'}, 'backgroundColor': '#fafafa'},
-                                {'if': {'filter_query': '{xgi_diff_per_90} < 0.00', 'column_id': 'xgi_diff_per_90'}, 'backgroundColor': '#fde8ef'},
-                                {'if': {'filter_query': '{xgi_diff_per_90} > 0.00', 'column_id': 'xgi_diff_per_90'}, 'backgroundColor': '#e6fff2'},
-                            ]
-                        )
-                    ], style=CARD_STYLE)
-                ], style={'padding': '20px 0'})
+                                {'name': 'Price', 'id': 'price', 'type': 'numeric', 'format': {'specifier': '.1f'}, 'hideable': True},
+                                {'name': 'Mins', 'id': 'minutes', 'type': 'numeric', 'format': {'specifier': ','}, 'hideable': True},
+                                {'name': 'xGI/90', 'id': 'xgi_per_90', 'type': 'numeric', 'format': {'specifier': '.2f'}, 'hideable': True},
+                                {'name': 'GI/90', 'id': 'gi_per_90', 'type': 'numeric', 'format': {'specifier': '.2f'}, 'hideable': True},
+                                {'name': 'GI v xGI', 'id': 'xgi_diff_per_90', 'type': 'numeric', 'format': {'specifier': '+.2f'}, 'hideable': True},
+                                {'name': 'xG/90', 'id': 'xg_per_90', 'type': 'numeric', 'format': {'specifier': '.2f'}, 'hideable': True},
+                                {'name': 'xA/90', 'id': 'xa_per_90', 'type': 'numeric', 'format': {'specifier': '.2f'}, 'hideable': True},
+                                {'name': 'Threat/90', 'id': 'threat_per_90', 'type': 'numeric', 'format': {'specifier': '.0f'}, 'hideable': True},
+                                {'name': 'Create/90', 'id': 'creativity_per_90', 'type': 'numeric', 'format': {'specifier': '.0f'}, 'hideable': True},
+                                {'name': 'ICT/90', 'id': 'ict_per_90', 'type': 'numeric', 'format': {'specifier': '.1f'}, 'hideable': True},
+                                {'name': 'BPS/90', 'id': 'bps_per_90', 'type': 'numeric', 'format': {'specifier': '.1f'}, 'hideable': True},
+                                {'name': 'Form', 'id': 'form', 'type': 'numeric', 'format': {'specifier': '.1f'}, 'hideable': True},
+                                {'name': 'Own%', 'id': 'ownership', 'type': 'numeric', 'format': {'specifier': '.1f'}, 'hideable': True}
+                          ],
+                          sort_action='native', page_size=20,
+                          style_cell=TABLE_STYLE_CELL, style_header=TABLE_STYLE_HEADER, style_data=TABLE_STYLE_DATA,
+                          style_data_conditional=[
+                              {'if': {'filter_query': '{xgi_diff_per_90} < 0.00', 'column_id': 'xgi_diff_per_90'},
+                               'color': '#b3261e', 'fontWeight': '700'},
+                              {'if': {'filter_query': '{xgi_diff_per_90} > 0.00', 'column_id': 'xgi_diff_per_90'},
+                               'color': '#0b7a4d', 'fontWeight': '700'},
+                          ],
+                          **_table_polish(['price', 'minutes', 'xgi_per_90', 'gi_per_90', 'xgi_diff_per_90', 'xg_per_90', 'xa_per_90', 'threat_per_90', 'creativity_per_90', 'ict_per_90', 'bps_per_90', 'form', 'ownership'], hidden=['threat_per_90', 'creativity_per_90', 'ict_per_90', 'bps_per_90']))),
             ]),
 
             # VALUE TAB
             # VALUE PAGE
             html.Div(id='page-value', style={'display': 'none'}, children=[
-                _page_heading('Value Analysis',
-                              'Points returned for every £1m spent, to find the players who are worth their price.'),
-                html.Div([
-                    html.Div([
-                        html.Div([
-                            html.Div([
-                                html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Dropdown(id='value-position', options=[{'label': 'All', 'value': 'All'}] +
-                                                                          [{'label': p, 'value': p} for p in
-                                                                           ['GKP', 'DEF', 'MID', 'FWD']], value='All',
-                                             clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
-                            html.Div([
-                                html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Dropdown(id='value-team', options=[{'label': 'All', 'value': 'All'}] +
-                                                                      [{'label': t, 'value': t} for t in
-                                                                       sorted(df['team_name'].unique())], value='All',
-                                             clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
-                            html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='value-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'£{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
-                            html.Div([
-                                html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Input(id='value-minutes', type='number', value=DEF_MINS_LO, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
-
-                    html.Div([
-                        html.H3("Points vs Price", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("Find the best value players by points returned per £1m invested.",
-                               style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='value-scatter')
-                    ], style=CARD_STYLE),
-
-                    html.Div([
-                        html.H4("Best Value Picks", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
-                            id='value-table',
-                            data=[],
-                            columns=[
+                _page_heading('Value', 'Points returned for every £1m spent, to find players worth their price.'),
+                _filter_bar(
+                    _field("Position", dcc.Dropdown(id='value-position', options=[{'label': 'All', 'value': 'All'}] +
+                           [{'label': p, 'value': p} for p in ['GKP', 'DEF', 'MID', 'FWD']], value='All', clearable=False)),
+                    _field("Team", dcc.Dropdown(id='value-team', options=[{'label': 'All', 'value': 'All'}] +
+                           [{'label': t, 'value': t} for t in sorted(df['team_name'].unique())], value='All', clearable=False)),
+                    _field("Max price", _price_dropdown('value-price')),
+                    _field("Min minutes", dcc.Input(id='value-minutes', type='number', value=DEF_MINS_LO, min=0, step=10,
+                                                    debounce=True, inputMode='numeric', className='f-input'), 'tp-field tp-narrow'),
+                ),
+                _card("Points v price", "Points so far against price: the higher a dot sits for its price, the better the value.", dcc.Graph(id='value-scatter', config={'displayModeBar': False})),
+                _card("Best value picks", "Sorted by points per £1m. Tap a heading to sort; on a phone, swipe sideways for more.",
+                      _table(
+                          id='value-table', data=[],
+                          columns=[
                                 {'name': 'Player', 'id': 'web_name'},
                                 {'name': 'Team', 'id': 'team_name'},
                                 {'name': 'Pos', 'id': 'position'},
                                 {'name': 'Price', 'id': 'price', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                                 {'name': 'Points', 'id': 'total_points', 'type': 'numeric'},
-                                {'name': 'Pts/£m', 'id': 'points_per_million', 'type': 'numeric',
-                                 'format': {'specifier': '.2f'}},
+                                {'name': 'Pts/£m', 'id': 'points_per_million', 'type': 'numeric', 'format': {'specifier': '.2f'}},
                                 {'name': 'Form', 'id': 'form', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                                {'name': 'Own%', 'id': 'ownership', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                            ],
-                            sort_action='native',
-                            page_size=15,
-                            style_cell=TABLE_STYLE_CELL,
-                            style_header=TABLE_STYLE_HEADER,
-                            style_data=TABLE_STYLE_DATA,
-                            style_data_conditional=[{'if': {'row_index': 'odd'}, 'backgroundColor': '#fafafa'}]
-                        )
-                    ], style=CARD_STYLE)
-                ], style={'padding': '20px 0'})
+                                {'name': 'Own%', 'id': 'ownership', 'type': 'numeric', 'format': {'specifier': '.1f'}}
+                          ],
+                          sort_action='native', page_size=15,
+                          style_cell=TABLE_STYLE_CELL, style_header=TABLE_STYLE_HEADER, style_data=TABLE_STYLE_DATA,
+                          **_table_polish(['price', 'total_points', 'points_per_million', 'form', 'ownership']))),
             ]),
-
             # FORM TAB
             # FORM PAGE
             html.Div(id='page-form', style={'display': 'none'}, children=[
@@ -9542,48 +9524,43 @@ app.layout = html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='form-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                          [{'label': p, 'value': p} for p in
                                                                           ['GKP', 'DEF', 'MID', 'FWD']], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='form-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                      [{'label': t, 'value': t} for t in
                                                                       sorted(df['team_name'].unique())], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='form-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'£{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('form-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='form-minutes', type='number', value=DEF_MINS_LO, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
+                                          className='f-input')
+                            ], className='tp-field'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
+
+                    html.Div([
+                        html.H3("Form vs Season Average", className='card-h'),
+                        html.P("Players trending up or down from their season average.", className='card-p'),
+                        dcc.Graph(id='form-chart', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Form vs Season Average", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("Players trending up or down from their season average.",
-                               style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='form-chart')
-                    ], style=CARD_STYLE),
-
-                    html.Div([
-                        html.H4("Form Differentials", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        html.H4("Form Differentials", className='card-h'),
+                        _table(
                             id='form-table',
                             data=[],
                             columns=[
@@ -9628,36 +9605,32 @@ app.layout = html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='cs-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                        [{'label': p, 'value': p} for p in
                                                                         ['GKP', 'DEF']], value='All', clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='cs-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                    [{'label': t, 'value': t} for t in
                                                                     sorted(df['team_name'].unique())], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='cs-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'£{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('cs-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='cs-minutes', type='number', value=DEF_MINS_LO, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                                          className='f-input')
+                            ], className='tp-field'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     html.Div([
                         html.H3("Clean Sheets vs Goals Conceded",
@@ -9665,12 +9638,12 @@ app.layout = html.Div([
                         html.P("Best assets appear in the top left quadrant (high CS, low GC).",
                                style={'color': COLORS['text_light']}),
                         html.P("cs = Clean sheet, gc = Goals conceded", style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='cs-chart')
+                        dcc.Graph(id='cs-chart', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Defensive Asset Rankings", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        html.H4("Defensive Asset Rankings", className='card-h'),
+                        _table(
                             id='cs-table',
                             data=[],
                             columns=[
@@ -9700,8 +9673,9 @@ app.layout = html.Div([
             # FIXTURE TICKER PAGE
             html.Div(id='page-fixture-outlook', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Fixture Outlook", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Fixture outlook',
+                        "Expected goals scored and clean-sheet chances for every team's coming fixtures.",
+                        how=[
                         html.P([
                             "FDR asks ", html.Strong("how difficult is this opponent"), ". This looks ",
                             html.Strong("at what this team could actually produce in this fixture"),
@@ -9709,7 +9683,7 @@ app.layout = html.Div([
                             "promoted team at home to a poor defence is a green cell on FDR and "
                             "still a low-scoring fixture here, because their own attack rating "
                             "holds the number down.",
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '10px'}),
+                        ]),
                         html.P([
                             html.Strong("Attack"), " shows expected goals scored per fixture. ",
                             html.Strong("Defence"), " shows clean-sheet probability. They are "
@@ -9717,14 +9691,15 @@ app.layout = html.Div([
                             "sides is good for your defenders and poor for your forwards, and one "
                             "number cannot say that. Totals sum across the window, so a blank "
                             "contributes nothing and a double contributes an extra fixture.",
-                        ], style={'color': COLORS['text_light'], 'fontSize': '14px', 'marginBottom': '0'}),
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                    ),
 
                     html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Gameweeks to show",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='fo-gws', type='number', value=6, min=1, max=38, step=1,
                                           debounce=True,
                                           style={'width': '100%', 'padding': '9px', 'borderRadius': '4px',
@@ -9732,22 +9707,22 @@ app.layout = html.Div([
                                 html.Div("Type any number from 1 to 38",
                                          style={'color': COLORS['text_light'], 'fontSize': '12px',
                                                 'marginTop': '4px'}),
-                            ], style={'flex': '1', 'minWidth': '160px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("View",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='fo-view', clearable=False, value='attack',
                                              options=[{'label': ' Attack (expected goals)', 'value': 'attack'},
                                                       {'label': ' Defence (clean sheet %)', 'value': 'defence'}]),
-                            ], style={'flex': '1', 'minWidth': '200px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Sort teams by",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='fo-sort', clearable=False, value='total',
                                              options=[{'label': ' Best run first', 'value': 'total'},
                                                       {'label': ' Worst run first', 'value': 'total_asc'},
                                                       {'label': ' Team name', 'value': 'name'}]),
-                            ], style={'flex': '1', 'minWidth': '200px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                         ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-start'})
                     ], style=CARD_STYLE),
 
@@ -9766,11 +9741,10 @@ app.layout = html.Div([
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Run Summary", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H4("Run Summary", className='card-h'),
                         html.P("Worst GW is the single weakest fixture in the window. A run of "
                                "2,2,2,5,2 and one of 3,3,3,3,3 average produce a similar average yet plan "
-                               "differently.",
-                               style={'color': COLORS['text_light'], 'marginBottom': '12px'}),
+                               "differently.", className='card-p'),
                         html.Div(id='fo-table')
                     ], style=CARD_STYLE),
                 ], style={'padding': '20px 0'})
@@ -9778,39 +9752,32 @@ app.layout = html.Div([
 
             html.Div(id='page-fixture-ticker', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Team Fixture Ticker", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
-                        html.P([
-                            "Every team's remaining fixtures at a glance. ",
-                            html.Strong("Blanks"), " (grey) = no fixture that gameweek. ",
-                            html.Strong("Doubles"), " (cyan) = two fixtures in one gameweek. ",
-                            "Single fixtures are colour-coded by FDR: ",
-                            html.Strong("Green = Easy"), ", ",
-                            html.Strong("Amber = Medium"), ", ",
-                            html.Strong("Red = Hard"), "."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '16px'}),
+                    _page_heading('Fixture ticker',
+                        "Every team's remaining fixtures, coloured by difficulty, with doubles and blanks marked.",
+                        extra=[
                         html.Div([
-                            html.Span("■", style={'color': '#00ff87', 'fontSize': '20px', 'marginRight': '4px'}),
-                            html.Span("FDR 1", style={'fontSize': '13px', 'marginRight': '14px', 'color': COLORS['text_dark']}),
-                            html.Span("■", style={'color': '#7dde9e', 'fontSize': '20px', 'marginRight': '4px'}),
-                            html.Span("FDR 2", style={'fontSize': '13px', 'marginRight': '14px', 'color': COLORS['text_dark']}),
-                            html.Span("■", style={'color': '#ffc107', 'fontSize': '20px', 'marginRight': '4px'}),
-                            html.Span("FDR 3", style={'fontSize': '13px', 'marginRight': '14px', 'color': COLORS['text_dark']}),
-                            html.Span("■", style={'color': '#ff7043', 'fontSize': '20px', 'marginRight': '4px'}),
-                            html.Span("FDR 4", style={'fontSize': '13px', 'marginRight': '14px', 'color': COLORS['text_dark']}),
-                            html.Span("■", style={'color': '#dc3545', 'fontSize': '20px', 'marginRight': '4px'}),
-                            html.Span("FDR 5", style={'fontSize': '13px', 'marginRight': '14px', 'color': COLORS['text_dark']}),
-                            html.Span("■", style={'color': '#00bcd4', 'fontSize': '20px', 'marginRight': '4px'}),
-                            html.Span("Double GW", style={'fontSize': '13px', 'marginRight': '14px', 'color': COLORS['text_dark']}),
-                            html.Span("■", style={'color': '#d0d0d0', 'fontSize': '20px', 'marginRight': '4px'}),
-                            html.Span("Blank GW", style={'fontSize': '13px', 'color': COLORS['text_dark']}),
-                        ])
-                    ], className='page-intro'),
+                            html.Span("■"),
+                            html.Span("FDR 1"),
+                            html.Span("■"),
+                            html.Span("FDR 2"),
+                            html.Span("■"),
+                            html.Span("FDR 3"),
+                            html.Span("■"),
+                            html.Span("FDR 4"),
+                            html.Span("■"),
+                            html.Span("FDR 5"),
+                            html.Span("■"),
+                            html.Span("Double GW"),
+                            html.Span("■"),
+                            html.Span("Blank GW"),
+                        ]),
+                        ],
+                    ),
 
                     html.Div([
                         html.Div([
                             html.Div([
-                                html.Label("Gameweeks to show", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Gameweeks to show", className='f-label'),
                                 dcc.Input(id='ticker-gws', type='number', value=1, min=1, max=38, step=1,
                                           debounce=True, inputMode='numeric',
                                           style={'width': '100%', 'padding': '9px', 'borderRadius': '4px',
@@ -9818,9 +9785,9 @@ app.layout = html.Div([
                                 html.Div("Type any number from 1 to 38 (38 = all)",
                                          style={'color': COLORS['text_light'], 'fontSize': '12px',
                                                 'marginTop': '4px'}),
-                            ], style={'flex': '0 1 200px', 'minWidth': '160px', 'padding': '0 10px'}),
+                            ], className='tp-field tp-narrow'),
                             html.Div([
-                                html.Label("Sort teams by", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Sort teams by", className='f-label'),
                                 dcc.Dropdown(
                                     id='ticker-sort',
                                     options=[
@@ -9830,9 +9797,9 @@ app.layout = html.Div([
                                     value='name',
                                     clearable=False
                                 )
-                            ], style={'flex': '1', 'minWidth': '220px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                            ], className='tp-field'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     html.Div([
                         html.H3("Fixture Ticker",
@@ -9859,67 +9826,51 @@ app.layout = html.Div([
             html.Div(id='page-fixtures', style={'display': 'none'}, children=[
                 html.Div([
                     # Explanation Card
-                    html.Div([
-                        html.H3("Fixture Difficulty Rating (FDR) Analysis",
-                                style={'color': COLORS['primary'], 'marginBottom': '12px'}),
-                        html.P([
-                            "Rank players by their team's upcoming fixture difficulty. ",
-                            html.Strong("Lower FDR = easier fixtures"), ". ",
-                            "FDR ranges from 1 (very easy) to 5 (very hard). Use this tab to see which teams have easier fixtures and potentially target players from those teams."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div([
-                            html.Span("Next 5 Gameweeks", style={'backgroundColor': COLORS['secondary'],
-                                                                 'color': COLORS['primary'], 'padding': '8px 16px',
-                                                                 'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%', 'fontWeight': '600'})
-                        ])
-                    ], className='page-intro'),
+                    _page_heading('Fixture difficulty',
+                        "Players ranked by how easy their team's next five fixtures are (FDR 1 = easiest, 5 = hardest).",
+                    ),
 
                     # Filters
                     html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='fdr-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                         [{'label': p, 'value': p} for p in
                                                                          ['GKP', 'DEF', 'MID', 'FWD']], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='fdr-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                     [{'label': t, 'value': t} for t in
                                                                      sorted(df['team_name'].unique())], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='fdr-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'£{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('fdr-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='fdr-minutes', type='number', value=DEF_MINS_LO, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                                          className='f-input')
+                            ], className='tp-field'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     # Fixture swing detector
                     html.Div([
-                        html.H3("Fixture Swings — Buy the Run Early", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H3("Fixture Swings — Buy the Run Early", className='card-h'),
                         html.P("Teams whose attacking fixtures change sharply between the next 3 GWs and the 3 after. "
                                "A positive swing means the run is about to get easier: buy their attackers BEFORE "
                                "it starts — getting there a week early is the cheap edge. A negative swing means "
-                               "fixtures are about to turn bad.",
-                               style={'color': COLORS['text_light']}),
-                        dash_table.DataTable(
+                               "fixtures are about to turn bad.", className='card-p'),
+                        _table(
                             id='fdr-swing-table', data=[],
                             columns=[
                                 {'name': 'Team', 'id': 'team'},
@@ -9959,7 +9910,7 @@ app.layout = html.Div([
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P("Teams sorted by average FDR. Green = easy run, Orange = average run and Red = tough run.",
                                style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='fdr-team-bar')
+                        dcc.Graph(id='fdr-team-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     # Player scatter
@@ -9969,14 +9920,14 @@ app.layout = html.Div([
                         html.P(
                             "Find high value players with easy fixtures. Best picks are top left (high points, low FDR).",
                             style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='fdr-scatter')
+                        dcc.Graph(id='fdr-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     # Table
                     html.Div([
                         html.H4("Players Ranked by Fixture Difficulty",
                                 style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        _table(
                             id='fdr-table',
                             data=[],
                             columns=[
@@ -10016,8 +9967,9 @@ app.layout = html.Div([
             # OWNERSHIP DIFFERENTIALS PAGE
             html.Div(id='page-differentials', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Ownership Differentials", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Differentials',
+                        "Low-owned players most likely to score: the picks that gain you rank when they come off.",
+                        how=[
                         html.P([
                             "FPL ranking is ", html.Strong("relative"), ". You gain rank by owning players ",
                             html.Strong("most managers don't"), " but only if those players score well. ",
@@ -10028,42 +9980,35 @@ app.layout = html.Div([
                             "ownership (and 32% more over the next one). ",
                             html.Strong("Swing"), " is what owning him gains you on everyone who doesn't, if he "
                             "scores as projected: projected points \u00d7 the share of managers without him."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div([
-                            html.Span("Ranked by projected points \u00b7 tested on 2025/26",
-                                      style={'backgroundColor': COLORS['secondary'], 'color': COLORS['primary'],
-                                             'padding': '8px 16px', 'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%', 'fontWeight': '600'})
-                        ])
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                    ),
 
                     html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='diff-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                          [{'label': p, 'value': p} for p in
                                                                           ['GKP', 'DEF', 'MID', 'FWD']], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='diff-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                      [{'label': t, 'value': t} for t in sorted_teams],
                                              value='All', clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='diff-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('diff-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Max. ownership %",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 html.Div([
                                     html.Div(
                                         dcc.Slider(id='diff-max-own', min=0, max=100, step=0.5, value=15,
@@ -10077,34 +10022,29 @@ app.layout = html.Div([
                                               style={'width': '70px', 'marginLeft': '12px', 'padding': '8px',
                                                      'borderRadius': '4px', 'border': '1px solid #ccc'})
                                 ], style={'display': 'flex', 'alignItems': 'center'})
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='diff-minutes', type='number', value=DEF_MINS_HI, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'}),
+                                          className='f-input')
+                            ], className='tp-field'),
+                        ], className='tp-controls'),
                         html.Div([
                             html.Div([
-                                html.Label("Rank by", style={'fontWeight': '600', 'marginBottom': '6px',
-                                                             'display': 'block'}),
-                                dcc.RadioItems(id='diff-horizon',
-                                               options=[{'label': ' Next 5 GWs', 'value': 'five'},
-                                                        {'label': ' Next GW', 'value': 'next'}],
-                                               value='five', inline=True,
-                                               inputStyle={'marginRight': '4px', 'marginLeft': '10px'}),
-                            ], style={'flex': '1', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Rank by", className='f-label'),
+                                dcc.RadioItems(id='diff-horizon', className='seg', value='five',
+                                               options=[{'label': 'Next 5 GWs', 'value': 'five'},
+                                                        {'label': 'Next GW', 'value': 'next'}]),
+                            ], className='tp-field tp-auto'),
                             html.Div([
-                                html.Label("Min. start security", style={'fontWeight': '600', 'marginBottom': '6px',
-                                                                         'display': 'block'}),
+                                html.Label("Min. start security", className='f-label'),
                                 dcc.Dropdown(id='diff-start', clearable=False, searchable=False, value=50,
                                              options=[{'label': 'Any', 'value': 0},
                                                       {'label': '50%+ of recent starts', 'value': 50},
                                                       {'label': '70%+', 'value': 70},
                                                       {'label': '90%+', 'value': 90}]),
-                            ], style={'flex': '1', 'minWidth': '180px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 dcc.Checklist(id='diff-hide-out', value=['hide'],
                                               options=[{'label': ' Hide injured, suspended and doubtful '
@@ -10116,11 +10056,10 @@ app.layout = html.Div([
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Projected Points vs Ownership", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H3("Projected Points vs Ownership", className='card-h'),
                         html.P("Top left = projected to score well, owned by few. Bigger bubble = bigger chance "
-                               "of a 10+ point week.",
-                               style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='diff-scatter')
+                               "of a 10+ point week.", className='card-p'),
+                        dcc.Graph(id='diff-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
@@ -10128,12 +10067,12 @@ app.layout = html.Div([
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P("The 25 best projections under your ownership limit, highest first.",
                                style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='diff-bar')
+                        dcc.Graph(id='diff-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Differential Rankings", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        html.H4("Differential Rankings", className='card-h'),
+                        _table(
                             id='diff-table',
                             data=[],
                             columns=[
@@ -10191,47 +10130,47 @@ app.layout = html.Div([
                 html.Div([
                     html.Div([
                         html.Div([
-                            html.Label("Show", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Show", className='f-label'),
                             dcc.RadioItems(id='pj-view', value='next', className='seg',
                                            options=[{'label': 'Next gameweek', 'value': 'next'},
                                                     {'label': 'Next 5 gameweeks', 'value': 'five'}]),
-                        ], style={'flex': '2', 'minWidth': '260px', 'padding': '0 10px'}),
+                        ], className='tp-field tp-wide'),
                         html.Div([
-                            html.Label("Position", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Position", className='f-label'),
                             dcc.Dropdown(id='pj-position', value='All', clearable=False,
                                          options=[{'label': 'All', 'value': 'All'}] +
                                                  [{'label': x, 'value': x} for x in ['GKP', 'DEF', 'MID', 'FWD']]),
-                        ], style={'flex': '1', 'minWidth': '130px', 'padding': '0 10px'}),
+                        ], className='tp-field'),
                         html.Div([
-                            html.Label("Team", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Team", className='f-label'),
                             dcc.Dropdown(id='pj-team', value='All', clearable=False,
                                          options=[{'label': 'All', 'value': 'All'}] +
                                                  [{'label': t, 'value': t} for t in sorted(df['team_name'].unique())]),
-                        ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                        ], className='tp-field'),
                         html.Div([
-                            html.Label("Max. price (£m)", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Max price", className='f-label'),
                             dcc.Input(id='pj-price', type='number', value=None, placeholder='Any', debounce=True,
                                       style={'width': '100%', 'padding': '8px', 'fontSize': '14px'}),
-                        ], style={'flex': '1', 'minWidth': '120px', 'padding': '0 10px'}),
+                        ], className='tp-field'),
                         html.Div([
-                            html.Label("Max. owned (%)", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Max. owned (%)", className='f-label'),
                             # No min/max on the box itself: the browser would reject
                             # half-typed values. The callback clamps to 0-100.
                             dcc.Input(id='pj-own', type='number', value=None, placeholder='Any (0 to 100)',
                                       debounce=True, inputMode='decimal',
                                       style={'width': '100%', 'padding': '8px', 'fontSize': '14px'}),
-                        ], style={'flex': '1', 'minWidth': '120px', 'padding': '0 10px'}),
+                        ], className='tp-field'),
                         html.Div([
-                            html.Label("Player", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Player", className='f-label'),
                             dcc.Input(id='pj-search', type='search', placeholder='Search', debounce=True,
                                       style={'width': '100%', 'padding': '8px', 'fontSize': '14px'}),
-                        ], style={'flex': '1', 'minWidth': '140px', 'padding': '0 10px'}),
-                    ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'}),
+                        ], className='tp-field'),
+                    ], className='tp-controls'),
                 ], style=CARD_STYLE),
                 dcc.Loading(html.Div(id='pj-top'), type='circle', color=COLORS['primary']),
                 html.Div([
                     html.Div([html.Div([html.H3(id='pj-title'), html.P(id='pj-sub')])], className='lab-card-head'),
-                    dash_table.DataTable(
+                    _table(
                         id='pj-table', data=[], columns=[],
                         sort_action='native', page_size=25,
                         style_cell=TABLE_STYLE_CELL, style_header=TABLE_STYLE_HEADER, style_data=TABLE_STYLE_DATA,
@@ -10254,8 +10193,9 @@ app.layout = html.Div([
 
             html.Div(id='page-captain', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Captain Pick Optimiser", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Captain picks',
+                        f"Who to captain for GW{next_gw_num}, ranked by projected points (the armband doubles them).",
+                        how=[
                         html.P([
                             "Captaincy is the ", html.Strong("single biggest rank differentiator"), " in FPL. ",
                             "Your captain's points are doubled, so getting it right every week compounds massively. ",
@@ -10266,63 +10206,49 @@ app.layout = html.Div([
                             html.Strong("Chase"), " the differential. ", html.Strong("Ceiling"),
                             " ranks by the chance of a 15+ point haul. The Composite column is the older weighted score, "
                             "kept for reference."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div([
-                            html.Span(f"Next fixture: GW{next_gw_num}",
-                                      style={'backgroundColor': COLORS['secondary'], 'color': COLORS['primary'],
-                                             'padding': '8px 16px', 'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%', 'fontWeight': '600'})
-                        ])
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                    ),
 
                     html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='cap-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                         [{'label': p, 'value': p} for p in
                                                                          ['DEF', 'MID', 'FWD']], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='cap-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                     [{'label': t, 'value': t} for t in sorted_teams],
                                              value='All', clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='cap-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('cap-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='cap-minutes', type='number', value=DEF_MINS_HI, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
+                                          className='f-input')
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Mode", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Mode", className='f-label'),
                                 dcc.RadioItems(
-                                    id='cap-mode',
-                                    options=[
-                                        {'label': ' Protect (expected pts, popular picks win near-ties)',
-                                         'value': 'ev'},
-                                        {'label': ' Chase (expected pts, differentials win near-ties)',
-                                         'value': 'chase'},
-                                        {'label': ' Ceiling (P of 15+)', 'value': 'ceiling'},
-                                    ],
-                                    value='ev', inline=True,
-                                    inputStyle={'marginRight': '4px', 'marginLeft': '10px'}
+                                    id='cap-mode', className='seg', value='ev',
+                                    options=[{'label': 'Protect', 'value': 'ev'},
+                                             {'label': 'Chase', 'value': 'chase'},
+                                             {'label': 'Ceiling (15+)', 'value': 'ceiling'}],
                                 )
-                            ], style={'flex': '2', 'minWidth': '300px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                            ], className='tp-field tp-auto'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     html.Div([
                         html.H3("Top Captain Picks",
@@ -10334,20 +10260,19 @@ app.layout = html.Div([
                                "Green = home, blue = away.",
                                style={'color': COLORS['text_light']}),
                         html.Div(id='cap-odds-note', style={'marginBottom': '8px'}),
-                        dcc.Graph(id='cap-bar')
+                        dcc.Graph(id='cap-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Home vs Away PPG", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H3("Home vs Away PPG", className='card-h'),
                         html.P(
-                            "Players above the diagonal perform better at home. Use this alongside next fixture venue. Only the top 150 in form players will have Home and Away PPG.",
-                            style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='cap-ha-scatter')
+                            "Players above the diagonal perform better at home. Use this alongside next fixture venue. Only the top 150 in form players will have Home and Away PPG.", className='card-p'),
+                        dcc.Graph(id='cap-ha-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Captain Rankings", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        html.H4("Captain Rankings", className='card-h'),
+                        _table(
                             id='cap-table',
                             data=[],
                             columns=[
@@ -10425,63 +10350,54 @@ app.layout = html.Div([
             # TRANSFER TRENDS PAGE
             html.Div(id='page-transfers', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Transfer Trends & Price Prediction",
-                                style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Transfer trends and prices',
+                        "Who managers are buying and selling, and who is closest to a price rise or fall tonight.",
+                        how=[
                         html.P([
                             "Getting ahead of price changes by even ", html.Strong("one day"),
                             " compounds over a season. ",
                             "Every 0.1m saved means better players later. This tab tracks net transfer velocity and estimates ",
                             "which players are closest to a price rise or fall based on transfer-to-ownership ratios."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div([
-                            html.Span("Price changes happen overnight based on transfer activity",
-                                      style={'backgroundColor': COLORS['secondary'], 'color': COLORS['primary'],
-                                             'padding': '8px 16px', 'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%', 'fontWeight': '600'})
-                        ])
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                    ),
 
                     html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Position",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='xfer-position', options=[{'label': 'All', 'value': 'All'}] +
                                                                          [{'label': p, 'value': p} for p in
                                                                           ['GKP', 'DEF', 'MID', 'FWD']], value='All',
                                              clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Team",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(id='xfer-team', options=[{'label': 'All', 'value': 'All'}] +
                                                                      [{'label': t, 'value': t} for t in sorted_teams],
                                              value='All', clearable=False)
-                            ], style={'flex': '1', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
-                                html.Label("Max. price (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(id='xfer-price', min=4, max=16, step=0.5, value=16,
-                                           marks={i: f'{i}' for i in [4, 6, 8, 10, 12, 14, 16]},
-                                           tooltip={"placement": "bottom", "always_visible": True}
-                                           )
-                            ], style={'flex': '2', 'minWidth': '200px', 'padding': '0 10px'}),
+                                html.Label("Max price",
+                                           className='f-label'),
+                                _price_dropdown('xfer-price')
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(id='xfer-minutes', type='number', value=0, min=0, step=10, debounce=True,
-                                          style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'})
-                            ], style={'flex': '1', 'minWidth': '100px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                                          className='f-input')
+                            ], className='tp-field'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     html.Div([
-                        html.H3("Your Price Alerts", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H3("Your Price Alerts", className='card-h'),
                         html.P("Protecting team value early season compounds into an extra player by January. "
                                "Load your squad: players at risk of dropping tonight (sell or accept), plus the "
-                               "top-projected non-owned players about to rise (buy before the price does).",
-                               style={'color': COLORS['text_light'], 'marginBottom': '12px'}),
+                               "top-projected non-owned players about to rise (buy before the price does).", className='card-p'),
                         html.Div([
                             dcc.Input(id='pa-team-id', type='number', placeholder='FPL Team ID',
                                       style={'padding': '10px 14px', 'borderRadius': '6px',
@@ -10496,18 +10412,16 @@ app.layout = html.Div([
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Likely Price Risers", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+                        html.H3("Likely Price Risers", className='card-h'),
                         html.P(
-                            "Players with the highest net transfer-in velocity relative to ownership. Buy before the rise.",
-                            style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='xfer-risers-bar')
+                            "Players with the highest net transfer-in velocity relative to ownership. Buy before the rise.", className='card-p'),
+                        dcc.Graph(id='xfer-risers-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Likely Price Fallers", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("Players being sold fastest. Sell before the drop to preserve team value.",
-                               style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='xfer-fallers-bar')
+                        html.H3("Likely Price Fallers", className='card-h'),
+                        html.P("Players being sold fastest. Sell before the drop to preserve team value.", className='card-p'),
+                        dcc.Graph(id='xfer-fallers-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
@@ -10515,7 +10429,7 @@ app.layout = html.Div([
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P("See which players still have room to rise or have further to fall.",
                                style={'color': COLORS['text_light']}),
-                        dcc.Graph(id='xfer-scatter')
+                        dcc.Graph(id='xfer-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
@@ -10524,7 +10438,7 @@ app.layout = html.Div([
                         html.P(id='xfer-delta-basis',
                                style={'color': COLORS['text_light'], 'fontSize': '13px',
                                       'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        _table(
                             id='xfer-table',
                             data=[],
                             columns=[
@@ -10620,7 +10534,7 @@ app.layout = html.Div([
                                           options=[{'label': ' Only players who played', 'value': 'played'}]),
                         ], className='lab-controls'),
                         html.P(id='lab-gw-summary', className='lab-note', style={'margin': '0 0 10px'}),
-                        dash_table.DataTable(
+                        _table(
                             id='lab-gw-table', data=[],
                             columns=[
                                 {'name': 'Player', 'id': 'name'},
@@ -10649,46 +10563,46 @@ app.layout = html.Div([
             # EXPECTED CLEAN SHEETS PAGE
             html.Div(id='page-xcs', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Expected Clean Sheets", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Expected clean sheets',
+                        "Each team's chance of a clean sheet in every coming fixture, added up over the weeks you choose.",
+                        how=[
                         html.P([
                             "Projected clean sheets per team over your chosen horizon, from a Poisson model: ",
                             "each fixture's expected goals conceded comes from the opponent's attacking strength, ",
                             "your team's defensive strength and home advantage. Both strengths are ",
                             html.Strong("team ratings fitted from xG"),
-                            " (this season and last, recent matches counting most, adjusted for who each team "
+                            " (this season, recent matches counting most, adjusted for who each team "
                             "has played) and from bookmaker prices for every match the market has priced, "
                             "past and upcoming, so the market's view reaches fixtures weeks away. ",
                             "P(clean sheet) = e",
                             html.Sup("\u2212\u03bb"),
                             " per fixture; the horizon total simply sums them, so doubles count twice and blanks count zero."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div(id='xcs-form-note')
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                        extra=[
+html.Div(id='xcs-form-note'),
+                        ],
+                    ),
 
                     html.Div([
                         html.Div([
                             html.Div([
-                                html.Label("Horizon (gameweeks)", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Slider(
-                                    id='xcs-horizon', min=1, max=10, step=1, value=5,
-                                    marks={i: str(i) for i in range(1, 11)},
-                                )
-                            ], style={'flex': '0 1 420px', 'minWidth': '260px',
-                                      'maxWidth': '420px', 'padding': '0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'})
-                    ], style=CARD_STYLE),
+                                html.Label("Horizon (gameweeks)", className='f-label'),
+                                dcc.RadioItems(id='xcs-horizon', className='seg', value=5,
+                                               options=[{'label': str(i), 'value': i} for i in (1, 2, 3, 4, 5, 6, 8, 10)])
+                            ], className='tp-field tp-auto'),
+                        ], className='tp-controls')
+                    ], className='filter-bar'),
 
                     html.Div([
-                        html.H3(id='xcs-chart-title', style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("Hover a bar for the fixture-by-fixture clean sheet probabilities.",
-                               style={'color': COLORS['text_light']}),
+                        html.H3(id='xcs-chart-title', className='card-h'),
+                        html.P("Hover a bar for the fixture-by-fixture clean sheet probabilities.", className='card-p'),
                         dcc.Graph(id='xcs-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Team Clean Sheet Projections", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        html.H4("Team Clean Sheet Projections", className='card-h'),
+                        _table(
                             id='xcs-team-table', data=[],
                             columns=[
                                 {'name': 'Team', 'id': 'team'},
@@ -10722,7 +10636,7 @@ app.layout = html.Div([
                                "price, projections and ownership so you can pick the cheapest reliable route "
                                "into a good defence.",
                                style={'color': COLORS['text_light'], 'marginBottom': '16px'}),
-                        dash_table.DataTable(
+                        _table(
                             id='xcs-player-table', data=[],
                             columns=[
                                 {'name': 'Player', 'id': 'web_name'},
@@ -10762,23 +10676,23 @@ app.layout = html.Div([
                     ])], className='lab-card-head'),
                     html.Div([
                         html.Div([
-                            html.Label("FPL team ID", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("FPL team ID", className='f-label'),
                             dcc.Input(id='tp-team-id', type='number', placeholder='e.g. 1234567',
                                       inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
                         ], className='tp-field'),
                         html.Div([
-                            html.Label("Free transfers now", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Free transfers now", className='f-label'),
                             dcc.Dropdown(id='tp-ft', options=[{'label': str(i), 'value': i} for i in range(0, 6)],
                                          value=1, clearable=False, searchable=False,
                                          persistence=True, persistence_type='local'),
                         ], className='tp-field tp-narrow'),
                         html.Div([
-                            html.Label("Gameweeks", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Gameweeks", className='f-label'),
                             dcc.RadioItems(id='tp-plan-gws', className='seg', value=5,
                                            options=[{'label': str(i), 'value': i} for i in (3, 4, 5, 6)]),
                         ], className='tp-field tp-auto'),
                         html.Div([
-                            html.Label("Most hits a week", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Most hits a week", className='f-label'),
                             dcc.RadioItems(id='tp-max-hits', className='seg', value=1,
                                            options=[{'label': 'None', 'value': 0}, {'label': '1', 'value': 1},
                                                     {'label': '2', 'value': 2}]),
@@ -10792,7 +10706,7 @@ app.layout = html.Div([
                     ], className='tp-controls'),
                     html.Div([
                         html.Div([
-                            html.Label("Play for", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Play for", className='f-label'),
                             dcc.RadioItems(id='tp-mode', className='seg', value='points',
                                            persistence=True, persistence_type='local',
                                            options=[{'label': 'Most points', 'value': 'points'},
@@ -10800,7 +10714,7 @@ app.layout = html.Div([
                                                     {'label': 'Protect lead', 'value': 'protect'}]),
                         ], className='tp-field tp-auto'),
                         html.Div([
-                            html.Label("Rivals: mini-league ID (optional)", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Rivals: mini-league ID (optional)", className='f-label'),
                             dcc.Input(id='tp-league', type='number', placeholder='Blank = top managers',
                                       inputMode='numeric', persistence=True, persistence_type='local',
                                       style={'width': '100%', 'padding': '8px'}),
@@ -10808,12 +10722,12 @@ app.layout = html.Div([
                     ], className='tp-controls', style={'marginTop': '14px'}),
                     html.Div([
                         html.Div([
-                            html.Label("Never sell", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Never sell", className='f-label'),
                             dcc.Dropdown(id='tp-keep', options=[], multi=True, placeholder='Players to keep',
                                          persistence=True, persistence_type='local'),
                         ], className='tp-field tp-wide'),
                         html.Div([
-                            html.Label("Never buy", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Never buy", className='f-label'),
                             dcc.Dropdown(id='tp-avoid', options=[], multi=True, placeholder='Players to avoid',
                                          persistence=True, persistence_type='local'),
                         ], className='tp-field tp-wide'),
@@ -10831,23 +10745,23 @@ app.layout = html.Div([
                     ])], className='lab-card-head'),
                     html.Div([
                         html.Div([
-                            html.Label("Player out", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Player out", className='f-label'),
                             dcc.Dropdown(id='tp-player-out', options=[], placeholder='Search player to sell',
                                          optionHeight=50),
                         ], className='tp-field tp-wide'),
                         html.Div([
-                            html.Label("Player in", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Player in", className='f-label'),
                             dcc.Dropdown(id='tp-player-in', options=[], placeholder='Search player to buy',
                                          optionHeight=50),
                         ], className='tp-field tp-wide'),
                         html.Div([
-                            html.Label("Over", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Over", className='f-label'),
                             dcc.RadioItems(id='tp-horizon', className='seg', value='five',
                                            options=[{'label': 'Next GW', 'value': 'next'},
                                                     {'label': 'Next 5 GWs', 'value': 'five'}]),
                         ], className='tp-field tp-auto'),
                         html.Div([
-                            html.Label("Transfer", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Transfer", className='f-label'),
                             dcc.RadioItems(id='tp-hit', className='seg', value=0,
                                            options=[{'label': 'Free', 'value': 0}, {'label': '-4 hit', 'value': 4}]),
                         ], className='tp-field tp-auto'),
@@ -10865,17 +10779,17 @@ app.layout = html.Div([
                 html.Div([
                     html.Div([
                         html.Div([
-                            html.Label("FPL team ID", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("FPL team ID", className='f-label'),
                             dcc.Input(id='cp-team-id', type='number', placeholder='e.g. 1234567',
                                       inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
                         ], className='tp-field'),
                         html.Div([
-                            html.Label("League ID (optional)", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("League ID (optional)", className='f-label'),
                             dcc.Input(id='cp-league-id', type='number', placeholder="to see rivals' chips",
                                       inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
                         ], className='tp-field'),
                         html.Div([
-                            html.Label("Look ahead", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                            html.Label("Look ahead", className='f-label'),
                             dcc.RadioItems(id='cp-horizon', className='seg', value=10,
                                            options=[{'label': 'Next 10 GWs', 'value': 10},
                                                     {'label': 'Rest of season', 'value': 38}]),
@@ -10897,23 +10811,13 @@ app.layout = html.Div([
             # DEADLINE DASHBOARD PAGE
             html.Div(id='page-deadline', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Deadline Dashboard", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
-                        html.P(["One screen, one hour before the deadline. Most rank improvement is ",
-                                html.Strong("consistency of process"), " — this enforces it: lineup vs optimal, "
-                                "captain EV and ceiling, availability flags, and price risk, all in one pass."],
-                               style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '16px'}),
-                        html.Div([
-                            dcc.Input(id='dd-team-id', type='number', placeholder='FPL Team ID',
-                                      style={'padding': '10px 14px', 'borderRadius': '6px',
-                                             'border': f'2px solid {COLORS["primary"]}',
-                                             'fontSize': '16px', 'width': '180px', 'marginRight': '12px'}),
-                            html.Button("Run Pre-Deadline Check", id='dd-load-btn', n_clicks=0,
-                                        style={'backgroundColor': COLORS['primary'], 'color': 'white',
-                                               'border': 'none', 'padding': '10px 28px', 'borderRadius': '6px',
-                                               'fontSize': '15px', 'fontWeight': '700', 'cursor': 'pointer'}),
-                        ], style={'display': 'flex', 'alignItems': 'center', 'flexWrap': 'wrap', 'gap': '8px'}),
-                    ], className='page-intro'),
+                    _page_heading('Deadline check',
+                        "One pass before the deadline: your lineup against the best one, captain, injury flags and price risk.",
+                        extra=[
+                        _filter_bar(_field('FPL team ID', dcc.Input(id='dd-team-id', type='number', placeholder='e.g. 1234567', inputMode='numeric', className='f-input')),
+                                    html.Div(html.Button('Run pre-deadline check', id='dd-load-btn', n_clicks=0, className='tp-go', style={'backgroundColor': COLORS['primary'], 'color': 'white', 'border': 'none', 'padding': '11px 22px', 'fontSize': '15px', 'cursor': 'pointer', 'width': '100%'}), className='tp-field tp-auto')),
+                        ],
+                    ),
                     dcc.Loading(html.Div(id='dd-content'), type='circle', color=COLORS['primary'])
                 ], style={'padding': '20px 0'})
             ]),
@@ -10921,50 +10825,26 @@ app.layout = html.Div([
             # MINI-LEAGUE RIVALS PAGE
             html.Div(id='page-rivals', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("Mini-League Rivals", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                    _page_heading('Mini-league rivals',
+                        "Where you and your rivals differ: only the players you don't share move the table.",
+                        how=[
                         html.P([
                             "A mini-league isn't scored in points \u2014 it's scored in ", html.Strong("gaps"),
                             ". Players you share with a rival cancel out; only the differences move the table. ",
                             "This loads every squad in your league and shows the ", html.Strong("threats"),
                             " (they own, you don't), your ", html.Strong("leverage"), " (you own, they don't), ",
                             "everyone's captain, and the chips each rival has already burned."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '16px'}),
-                        html.Div([
-                            html.Div([
-                                html.Label("League ID",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Input(
-                                    id='rv-league-id', type='number', placeholder='e.g. 123456',
-                                    style={'padding': '10px 14px', 'borderRadius': '6px',
-                                           'border': f'2px solid {COLORS["primary"]}',
-                                           'fontSize': '16px', 'width': '180px'}
-                                ),
-                            ], style={'marginRight': '16px'}),
-                            html.Div([
-                                html.Label("Your Team ID (optional)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                                dcc.Input(
-                                    id='rv-my-id', type='number', placeholder='e.g. 1234567',
-                                    style={'padding': '10px 14px', 'borderRadius': '6px',
-                                           'border': f'2px solid {COLORS["primary"]}',
-                                           'fontSize': '16px', 'width': '180px'}
-                                ),
-                            ], style={'marginRight': '16px'}),
-                            html.Button(
-                                "Load League", id='rv-load-btn', n_clicks=0,
-                                style={'backgroundColor': COLORS['primary'], 'color': 'white',
-                                       'border': 'none', 'padding': '10px 28px', 'borderRadius': '6px',
-                                       'fontSize': '15px', 'fontWeight': '700', 'cursor': 'pointer',
-                                       'alignSelf': 'flex-end', 'marginBottom': '2px'}
-                            ),
-                        ], style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap', 'gap': '8px'}),
-                        html.P(["Your league ID is in the URL of the league standings page: ",
-                                "fantasy.premierleague.com/leagues/", html.Strong("XXXXXX"), "/standings/c. ",
-                                "Works for any classic league. Leagues bigger than 20 are capped at the top 20 by rank. ",
-                                "Add your team ID to unlock the you-vs-them views."],
-                               style={'color': COLORS['text_light'], 'fontSize': '13px', 'marginTop': '10px'})
-                    ], className='page-intro'),
+                        ]),
+                        ],
+                        extra=[
+                        _filter_bar(_field('League ID', dcc.Input(id='rv-league-id', type='number', placeholder='e.g. 123456', inputMode='numeric', className='f-input')),
+                                    _field('Your team ID (optional)', dcc.Input(id='rv-my-id', type='number', placeholder='e.g. 1234567', inputMode='numeric', className='f-input')),
+                                    html.Div(html.Button('Load league', id='rv-load-btn', n_clicks=0, className='tp-go', style={'backgroundColor': COLORS['primary'], 'color': 'white', 'border': 'none', 'padding': '11px 22px', 'fontSize': '15px', 'cursor': 'pointer', 'width': '100%'}), className='tp-field tp-auto')),
+                        html.P("Your league ID is in the address of the league standings page: "
+                               "fantasy.premierleague.com/leagues/123456/standings/c. Leagues bigger than 20 show "
+                               "the top 20. Add your team ID for the you-against-them views.", className='tp-hint'),
+                        ],
+                    ),
 
                     dcc.Loading(html.Div(id='rv-content'), type='circle', color=COLORS['primary'])
                 ], style={'padding': '20px 0'})
@@ -10972,69 +10852,19 @@ app.layout = html.Div([
 
             html.Div(id='page-my-squad', style={'display': 'none'}, children=[
                 html.Div([
-                    html.Div([
-                        html.H3("My Squad Analyser", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
-                        html.P(
-                            "Enter your FPL team ID to see your current squad with form, fixture difficulty, "
-                            "and injury flags. Set your free transfers to get suggested moves that use only "
-                            "those (never a hit).",
-                            style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '16px'}
-                        ),
-                        html.Div([
-                            html.Label("FPL Team ID",
-                                       style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
-                            html.Div([
-                                dcc.Input(
-                                    id='squad-team-id-input',
-                                    type='number',
-                                    placeholder='e.g. 1234567',
-                                    debounce=False,
-                                    style={
-                                        'padding': '10px 14px',
-                                        'borderRadius': '6px',
-                                        'border': f'2px solid {COLORS["primary"]}',
-                                        'fontSize': '16px',
-                                        'width': '200px',
-                                        'marginRight': '12px',
-                                    }
-                                ),
-                                html.Div([
-                                    html.Span("Free transfers", style={'fontSize': '13px', 'fontWeight': '600',
-                                                                       'marginRight': '6px'}),
-                                    dcc.Dropdown(id='squad-ft', options=[{'label': str(i), 'value': i}
-                                                                         for i in range(0, 6)],
-                                                 value=1, clearable=False, searchable=False,
-                                                 persistence=True, persistence_type='local',
-                                                 style={'width': '70px'}),
-                                ], style={'display': 'flex', 'alignItems': 'center', 'marginRight': '12px'}),
-                                html.Button(
-                                    "Load My Squad",
-                                    id='squad-load-btn',
-                                    n_clicks=0,
-                                    style={
-                                        'backgroundColor': COLORS['primary'],
-                                        'color': 'white',
-                                        'border': 'none',
-                                        'padding': '10px 28px',
-                                        'borderRadius': '6px',
-                                        'fontSize': '15px',
-                                        'fontWeight': '700',
-                                        'cursor': 'pointer',
-                                    }
-                                ),
-                            ], style={'display': 'flex', 'alignItems': 'center',
-                                      'flexWrap': 'wrap', 'gap': '8px'}),
-                        ]),
-                        html.P([
-                            "Find your team ID in the FPL website URL: ",
-                            html.Code(
-                                "fantasy.premierleague.com/entry/{YOUR_ID}/event/...",
-                                style={'backgroundColor': '#f0f0f0', 'padding': '2px 6px',
-                                       'borderRadius': '4px', 'fontSize': '13px'}
-                            )
-                        ], style={'color': COLORS['text_light'], 'fontSize': '13px',
-                                  'marginTop': '12px', 'marginBottom': '0'}),
-                    ], className='page-intro'),
+                    _page_heading('My squad',
+                        "Your squad with form, fixtures and injury flags, plus moves that use only your free transfers (never a hit).",
+                        extra=[
+                        _filter_bar(_field('FPL team ID', dcc.Input(id='squad-team-id-input', type='number', placeholder='e.g. 1234567',
+                                                                         debounce=False, inputMode='numeric', className='f-input')),
+                                    _field('Free transfers', dcc.Dropdown(id='squad-ft', options=[{'label': str(i), 'value': i} for i in range(0, 6)],
+                                                                           value=1, clearable=False, searchable=False,
+                                                                           persistence=True, persistence_type='local'), cls='tp-field tp-narrow'),
+                                    html.Div(html.Button('Load my squad', id='squad-load-btn', n_clicks=0, className='tp-go', style={'backgroundColor': COLORS['primary'], 'color': 'white', 'border': 'none', 'padding': '11px 22px', 'fontSize': '15px', 'cursor': 'pointer', 'width': '100%'}), className='tp-field tp-auto')),
+                        html.P("Your team ID is in the address of your Points page: "
+                               "fantasy.premierleague.com/entry/1234567/...", className='tp-hint'),
+                        ],
+                    ),
 
                     # This week's transfers: changes FPL won't show until the deadline
                     html.Div([
@@ -11046,11 +10876,11 @@ app.layout = html.Div([
                         ])], className='lab-card-head'),
                         html.Div([
                             html.Div([
-                                html.Label("Player out", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Player out", className='f-label'),
                                 dcc.Dropdown(id='pt-out', options=[], placeholder='Load your squad first'),
                             ], className='tp-field tp-wide'),
                             html.Div([
-                                html.Label("Player in", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Player in", className='f-label'),
                                 dcc.Dropdown(id='pt-in', options=[], placeholder='Pick the player going out first'),
                             ], className='tp-field tp-wide'),
                             html.Div([
@@ -11064,7 +10894,7 @@ app.layout = html.Div([
                         html.Div(id='pt-list'),
                         html.Div([
                             html.Div([
-                                html.Label("Captain this week", style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                html.Label("Captain this week", className='f-label'),
                                 dcc.Dropdown(id='pt-captain', options=[], placeholder='Keep my captain', clearable=True),
                             ], className='tp-field tp-wide'),
                             html.Div([
@@ -11095,19 +10925,9 @@ app.layout = html.Div([
                 html.Div([
 
                     # Explanation
-                    html.Div([
-                        html.H3("Budget Squad Optimiser", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
-                        html.P([
-                            "Set your budget and objective, and the optimiser will find the ",
-                            html.Strong("highest scoring 15 player squad"),
-                            " that satisfies FPL's rules: ",
-                            html.Strong("2 GKP | 5 DEF | 5 MID | 3 FWD | max. 3 per club"), "."
-                        ], style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '12px'}),
-                        html.Div("Set your parameters below, then click 'Build Optimal Squad'.",
-                                 style={'backgroundColor': COLORS['secondary'], 'color': COLORS['primary'],
-                                        'padding': '8px 14px', 'borderRadius': '10px', 'fontWeight': '600',
-                                        'display': 'inline-block', 'lineHeight': '1.4', 'fontSize': '14px'})
-                    ], className='page-intro'),
+                    _page_heading('Squad builder',
+                        "The highest-scoring 15-player squad for your budget, within FPL's rules (2 GK, 5 DEF, 5 MID, 3 FWD, max 3 per club).",
+                    ),
 
                     # Controls
                     html.Div([
@@ -11115,7 +10935,7 @@ app.layout = html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Budget (£m)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Input(
                                     id='sq-budget', type='number', min=75, max=110, step=0.1, value=100,
                                     inputMode='decimal', placeholder='e.g. 100.0',
@@ -11126,10 +10946,10 @@ app.layout = html.Div([
                                 html.Div("75.0 to 110.0, in steps of 0.1",
                                          style={'fontSize': '12px', 'color': COLORS['text_light'],
                                                 'marginTop': '4px'})
-                            ], style={'flex': '0 1 180px', 'minWidth': '150px', 'padding': '0 10px'}),
+                            ], className='tp-field tp-narrow'),
                             html.Div([
                                 html.Label("Optimise For",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-objective',
                                     options=[
@@ -11144,15 +10964,15 @@ app.layout = html.Div([
                                     ],
                                     value='ppg', clearable=False
                                 )
-                            ], style={'flex': '2', 'minWidth': '220px', 'padding': '0 10px'}),
+                            ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Build toward chip GW (optional)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-chip-gw', options=[], placeholder='None',
                                     clearable=True
                                 )
-                            ], style={'flex': '1', 'minWidth': '200px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
 
                         ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end',
                                   'marginBottom': '20px'}),
@@ -11161,7 +10981,7 @@ app.layout = html.Div([
                         html.Div([
                             html.Div([
                                 html.Label("Must Include (pin players)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-must-include',
                                     options=[
@@ -11173,10 +10993,10 @@ app.layout = html.Div([
                                     multi=True,
                                     placeholder='Search and select players to pin...',
                                 )
-                            ], style={'flex': '1', 'minWidth': '280px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                             html.Div([
                                 html.Label("Must Exclude (blacklist players)",
-                                           style={'fontWeight': '600', 'marginBottom': '6px', 'display': 'block'}),
+                                           className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-must-exclude',
                                     options=[
@@ -11188,7 +11008,7 @@ app.layout = html.Div([
                                     multi=True,
                                     placeholder='Search and select players to exclude...',
                                 )
-                            ], style={'flex': '1', 'minWidth': '280px', 'padding': '0 10px'}),
+                            ], className='tp-field'),
                         ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end',
                                   'marginBottom': '20px'}),
 
@@ -13053,10 +12873,7 @@ def _scorer_odds_note():
     else:
         msg = ("Bookmakers' scorer odds are pulled within 3 days of the deadline (and again in "
                "the last 30 hours); until then projections use the model's goal chances alone.")
-    return html.Span(msg, style={'backgroundColor': COLORS['secondary'], 'color': COLORS['primary'],
-                                 'padding': '8px 16px', 'borderRadius': '20px', 'display': 'inline-block',
-                                 'lineHeight': '1.35', 'maxWidth': '100%', 'fontWeight': '600',
-                                 'fontSize': '13px'})
+    return html.P(msg, className='tp-hint', style={'margin': '0'})
 
 
 # --- TRANSFER TRENDS ---
@@ -13419,7 +13236,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by):
                                  tickfont={'size': 11}),
                       font=dict(family=FONT_FAMILY))
 
-    table = dash_table.DataTable(
+    table = _table(
         data=[{'team': r['name'], 'total': round(r['total'], 2),
                'per_fix': round(r['total'] / r['n'], 2),
                'worst': round(r['worst'], 2), 'n': r['n']} for r in rows],
@@ -13873,7 +13690,7 @@ def render_lab_scoreboard(page, chosen):
         html.Div([html.Div([html.H3("Every gameweek"),
                             html.P("Typical error, the average points of each one's top 10, and its "
                                    "number-one pick.")])], className='lab-card-head'),
-        dash_table.DataTable(
+        _table(
             data=rows,
             columns=[{'name': 'GW', 'id': 'gw'},
                      {'name': 'Error: Model', 'id': 'err_m', 'type': 'numeric', 'format': {'specifier': '.2f'}},
@@ -14036,7 +13853,7 @@ def run_deadline_check(n_clicks, team_id):
         ev = squad.nlargest(3, 'proj_pts_next')
         ceil = squad.nlargest(3, 'haul_pct') if 'haul_pct' in squad.columns else ev
         cards.append(html.Div([
-            html.H4("Captaincy", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
+            html.H4("Captaincy", className='card-h'),
             html.P([html.Strong("Protect (EV): "),
                     ',  '.join(f"{r.web_name} ({r.proj_pts_next:.1f})" for r in ev.itertuples())],
                    style={'marginBottom': '6px'}),
@@ -14115,7 +13932,7 @@ def check_price_alerts(n_clicks, team_id):
 
     def _mini_table(frame, extra_col, extra_name):
         cols = ['web_name', 'team_name', 'position', 'price', extra_col, 'proj_pts_5', 'own_delta_dl']
-        return dash_table.DataTable(
+        return _table(
             data=prepare_table_data(frame, cols),
             columns=[
                 {'name': 'Player', 'id': 'web_name'}, {'name': 'Team', 'id': 'team_name'},
@@ -14263,13 +14080,13 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
         # Summary cards
         summary = html.Div([
             html.Div([build_stat_card("Total Cost", f"£{total_cost:.1f}m", f"£{remaining:.1f}m remaining")],
-                     style={'flex': '1', 'minWidth': '180px', 'padding': '0 10px'}),
+                     className='tp-field'),
             html.Div([build_stat_card(obj_label, f"{total_score:,.0f}", "Combined squad total")],
-                     style={'flex': '1', 'minWidth': '180px', 'padding': '0 10px'}),
+                     className='tp-field'),
             html.Div([build_stat_card("Clubs Used", str(teams_used), "Max 3 players per club")],
-                     style={'flex': '1', 'minWidth': '180px', 'padding': '0 10px'}),
+                     className='tp-field'),
             html.Div([build_stat_card("Squad Size", "15", "2 GKP | 5 DEF | 5 MID | 3 FWD")],
-                     style={'flex': '1', 'minWidth': '180px', 'padding': '0 10px'}),
+                     className='tp-field'),
         ], style={'display': 'flex', 'flexWrap': 'wrap', 'margin': '0 -10px 24px -10px'})
 
         # Squad cards by position
@@ -14402,8 +14219,8 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
         )
 
         full_table = html.Div([
-            html.H4("Full Squad Details", style={'color': COLORS['primary'], 'marginBottom': '16px'}),
-            dash_table.DataTable(
+            html.H4("Full Squad Details", className='card-h'),
+            _table(
                 data=table_data,
                 columns=table_cols_config,
                 sort_action='native',
@@ -14428,14 +14245,13 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
             summary,
             squad_display,
             html.Div([
-                html.H3("Score Breakdown", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                html.P(f"Each player's {obj_label} contribution to the squad total.",
-                       style={'color': COLORS['text_light']}),
+                html.H3("Score Breakdown", className='card-h'),
+                html.P(f"Each player's {obj_label} contribution to the squad total.", className='card-p'),
                 dcc.Graph(figure=bar_fig, config={'displayModeBar': False})
             ], style=CARD_STYLE),
             html.Div([
-                html.H3("Club Distribution", style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                html.P("Players selected per club (max 3 enforced by solver).", style={'color': COLORS['text_light']}),
+                html.H3("Club Distribution", className='card-h'),
+                html.P("Players selected per club (max 3 enforced by solver).", className='card-p'),
                 dcc.Graph(figure=club_fig, config={'displayModeBar': False})
             ], style=CARD_STYLE),
             full_table,
@@ -14793,7 +14609,7 @@ def load_my_squad(n_clicks, team_id, free_transfers=1):
                                  "projection x start-security first (bench GK is fixed in slot 1).",
                                  style={'color': COLORS['text_light'], 'fontSize': '13px'}))
             lineup_section = html.Div([
-                html.H3("Lineup Advisor", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+                html.H3("Lineup Advisor", className='card-h'),
                 *advice
             ], style=CARD_STYLE)
     except Exception as _e:
@@ -16226,7 +16042,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
             html.P(f"Formation {best_fh['fh_formation']}. The XI costs £{best_fh['fh_spend']:.1f}m of your "
                    f"£{fh_budget:.1f}m (squad value plus bank). Shaded players are ones you already own.",
                    className='tp-hint'),
-            dash_table.DataTable(
+            _table(
                 data=best_fh['fh_detail'],
                 columns=[{'name': 'Player', 'id': 'name'}, {'name': 'Pos', 'id': 'position'},
                          {'name': 'Team', 'id': 'team'},
@@ -16240,7 +16056,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
             html.Summary("Rivals' chips" + (f" ({league_name_note})" if league_name_note else "")),
             html.P("Held means that manager can still answer your chip in the same week. Managers above you "
                    "are the ones that matter for catching up.", className='tp-hint'),
-            dash_table.DataTable(
+            _table(
                 data=chip_matrix_rows,
                 columns=[{'name': 'Rank', 'id': 'rank'}, {'name': 'Manager', 'id': 'manager'},
                          {'name': 'Wildcard', 'id': 'wildcard'}, {'name': 'Free Hit', 'id': 'freehit'},
@@ -16254,7 +16070,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
         ], className='lab-how'))
     folds.append(html.Details([
         html.Summary("Your squad week by week"),
-        dash_table.DataTable(
+        _table(
             data=[{'gw': f"GW{r['gw']}", 'xi': r['xi'], 'bench': r['bench'], 'blanks': r['blanks']} for r in rows],
             columns=[{'name': 'GW', 'id': 'gw'},
                      {'name': 'Best XI', 'id': 'xi', 'type': 'numeric', 'format': {'specifier': '.1f'}},
@@ -16421,7 +16237,7 @@ def league_game_plan(entries, snapshots, my_id, my_snapshot, dfa, name_map, next
                         f"are likely to captain {nm(best_ev['pid'])} — a haul from him keeps you level, "
                         f"while one from {nm(pick['pid'])} gains you {pick['swing']:.0f} points on them "
                         f"per 10 he scores.")
-    cap_table = dash_table.DataTable(
+    cap_table = _table(
         data=[{'player': nm(r['pid']), 'proj': round(r['proj'], 2),
                'owners': f"{owners.get(r['pid'], 0)}/{n_t}",
                'capped': f"{capped.get(r['pid'], 0)}/{n_t}",
@@ -16530,7 +16346,7 @@ def load_rivals(n_clicks, league_id, my_id):
     # Pre-season: no picks exist yet — show the table we do have, cleanly.
     if not current_gw_info:
         target = data.get('next_gw_num', 1)
-        table = dash_table.DataTable(
+        table = _table(
             data=[{'rank': e['rank'] if e['rank'] is not None else '\u2014',
                    'player_name': e['player_name'],
                    'entry_name': e['entry_name'],
@@ -16612,7 +16428,7 @@ def load_rivals(n_clicks, league_id, my_id):
             'chips': chips_str, 'value': value_str, 'bank': bank_str,
         })
 
-    league_table = dash_table.DataTable(
+    league_table = _table(
         data=table_rows,
         columns=[
             {'name': 'Rank', 'id': 'rank'},
@@ -16697,7 +16513,7 @@ def load_rivals(n_clicks, league_id, my_id):
             'mine': '\u2713' if (my_snapshot and pid in {pk['element'] for pk in my_snapshot['picks']}) else '',
         })
 
-    eo_table = dash_table.DataTable(
+    eo_table = _table(
         data=eo_rows,
         columns=[
             {'name': 'Player', 'id': 'player'},
@@ -16751,10 +16567,10 @@ def load_rivals(n_clicks, league_id, my_id):
                         r['chip'], f"{r['held']}/{len(entries)}",
                         f"still hold it \u00b7 {r['window']}",
                         color=COLORS['success'] if r['held_pct'] < 50 else COLORS['primary'])
-                ], style={'flex': '1', 'minWidth': '180px', 'padding': '0 10px'})
+                ], className='tp-field')
                 for r in chip_summary
             ], style={'display': 'flex', 'flexWrap': 'wrap', 'margin': '0 -10px 20px -10px'}),
-            dash_table.DataTable(
+            _table(
                 data=chip_matrix,
                 columns=[
                     {'name': 'Rank', 'id': 'rank'},
@@ -16791,7 +16607,7 @@ def load_rivals(n_clicks, league_id, my_id):
         ], style=CARD_STYLE),
 
         html.Div([
-            html.H4("Effective Ownership Within This League", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+            html.H4("Effective Ownership Within This League", className='card-h'),
             eo_table
         ], style=CARD_STYLE),
     ])
@@ -16897,8 +16713,7 @@ def update_expected_clean_sheets(horizon, n):
     else:
         msg = (f"Blending last-{min(max_played, 6)}-game results with team strengths "
                f"(up to 50% form weight).")
-    note = html.Span(msg, style={'backgroundColor': COLORS['secondary'], 'color': COLORS['primary'],
-                                 'padding': '8px 16px', 'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%', 'fontWeight': '600'})
+    note = html.P(msg, className='tp-hint', style={'margin': '8px 0 0'})
 
     title = f"Expected Clean Sheets \u2014 Next {horizon} Gameweek{'s' if horizon > 1 else ''}"
     return [bar_fig, rows, player_rows, title, note]
