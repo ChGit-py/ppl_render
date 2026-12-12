@@ -7805,6 +7805,7 @@ app.index_string = '''
             .tp-weeks .fx { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
             .tp-hint { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
             .dash-table-container td.dash-cell { font-variant-numeric: tabular-nums; }
+            .dash-table-container .column-header--hide { display: none !important; }
             .dash-table-container .show-hide { display: inline-block; margin: 0 0 10px; font: 600 13.5px inherit;
                 border: 1px solid #d3ccda; border-radius: 8px; padding: 8px 12px; background: #fff;
                 color: var(--brand); cursor: pointer; }
