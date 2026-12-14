@@ -11773,7 +11773,8 @@ def _rank_chart(rows):
         x=xs, y=ys, mode='lines+markers', line=dict(color=COLORS['primary'], width=3),
         marker=dict(size=7, color=COLORS['primary']),
         customdata=[[r.get('points', 0), r.get('rank') or 0, r.get('total_points', 0)] for r in rows],
-        hovertemplate=('GW%{x}: overall rank %{y:,}<br>%{customdata[0]} pts that week '
+        # %{x} already carries the axis's 'GW' prefix
+        hovertemplate=('%{x}: overall rank %{y:,}<br>%{customdata[0]} pts that week '
                        '(GW rank %{customdata[1]:,})<br>%{customdata[2]:,} total<extra></extra>')))
     # Label above the best point, nudged inwards at either end, and allowed to
     # draw into the margin so it is never clipped
