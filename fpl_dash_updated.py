@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import io
 import json
+import itertools
 import re
 import sqlite3
 from collections import Counter
@@ -8425,6 +8426,9 @@ WILDCARD_WEEKS = 6
 # A wildcard is called worth playing when it gains at least this many points
 # over the window against keeping your squad
 WILDCARD_WORTH = float(os.environ.get('FPL_WILDCARD_WORTH', '8'))
+# A double gameweek big enough to plan the Wildcard -> Bench Boost around:
+# at least this many teams playing twice (a Wildcard squad holds 3 a club).
+BIG_DOUBLE_TEAMS = int(os.environ.get('FPL_BIG_DOUBLE_TEAMS', '6'))
 
 
 def wildcard_squad(proj, info, budget, bench_boost_week=None, time_limit=8):
@@ -8519,6 +8523,30 @@ def analyse_wildcard(data, squad_ids, sell, bank, wc_weeks, bb_weeks, max_candid
                     'clubs': info['team_name'].to_dict(), 'prices': info['price'].astype(float).to_dict()})
     out.sort(key=lambda r: -r['gain'])
     return out
+
+
+def assign_chip_weeks(opts, optional=(), bonus=None):
+    """Place a set's chips in different gameweeks (FPL allows one chip a
+    week) for the most value overall.
+    opts: {chip: {gw: value}}. Chips in `optional` may be left unplayed (worth 0).
+    bonus(choice) adds value for a combination, e.g. a Bench Boost straight
+    after a Wildcard built for it. Returns {chip: gw or None}."""
+    keys = [k for k in opts if opts[k] or k in optional]
+    # every week is tried (a set has at most ~19), so a pairing such as a
+    # Bench Boost the week after a Wildcard is found even when that week is
+    # poor for the chip on its own; best weeks first so ties keep them
+    cands = [sorted(opts[k], key=lambda g: -opts[k][g]) + ([None] if k in optional else [])
+             for k in keys]
+    best, best_v = {}, -np.inf
+    for weeks in itertools.product(*cands):
+        used = [g for g in weeks if g is not None]
+        if len(used) != len(set(used)):
+            continue
+        choice = dict(zip(keys, weeks))
+        v = sum(opts[k][g] for k, g in choice.items() if g is not None) + (bonus(choice) if bonus else 0.0)
+        if v > best_v + 1e-9:
+            best, best_v = choice, v
+    return best
 
 # Home page table columns (used by callback)
 home_value_cols = ['web_name', 'team_name', 'position', 'price', 'minutes', 'total_points', 'points_per_million',
@@ -15709,22 +15737,105 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
     def when(g):
         return "this week" if g == first_gw else f"GW{g}"
 
-    # --- Wildcard (current set): best squad for a 6-week window, built for a
-    # Bench Boost the week after where that's possible
-    for p in plans[:1]:
+    # --- Double and blank gameweeks for the rest of the season
+    dbw, unscheduled = double_blank_weeks(fixtures_data, teams_df, first_gw)
+    squad_team = {int(r.id): int(r.team) for r in squad.itertuples()}
+    my_teams = list(squad_team.values())
+    tname = lambda ids: ', '.join(_team_short.get(t, str(t)) for t in ids)
+
+    # Doubles in each set's window. In a later set with none in view, the
+    # Bench Boost and Wildcard are held for the big double rather than
+    # placed on a single week months away.
+    for i, p in enumerate(plans):
+        lo = min(v['lo'] for v in p['st'].values())
+        hi = max(v['hi'] for v in p['st'].values())
+        dbl = [g for g in sorted(dbw) if lo <= g <= hi and dbw[g]['double']]
+        p['lo'], p['hi'] = lo, hi
+        p['doubles'] = [g for g in dbl if g in future_gws]
+        p['doubles_later'] = [g for g in dbl if g not in future_gws]
+        # (only for a set running to the end of the season with weeks to spare:
+        # chips that expire mid-season, or late in the season, go on the best week)
+        p['big_doubles'] = [g for g in p['doubles'] if len(dbw[g]['double']) >= BIG_DOUBLE_TEAMS]
+        p['await_double'] = hi >= 38 and not p['big_doubles'] and 38 - first_gw >= 8
+        p['bb_single'] = p['bb'][0]
+
+    # --- Wildcard: best squad for a 6-week window, built for a Bench Boost the
+    # week after where that's possible. This set: the next few weeks. A later
+    # set: the week before each double, so the new squad is built for it.
+    loaded = None
+    for i, p in enumerate(plans):
         p['wc'] = []
         wcs, bbs = p['st'].get('wildcard'), p['st'].get('bboost')
         if not wcs or wcs['used'] or not wcs['gws']:
             continue
-        loaded = _load_entry_squad(team_id, data)
+        if p['await_double']:
+            continue
+        bb_ok = set(bbs['gws']) if bbs and not bbs['used'] else set()
+        biggest = sorted(p['doubles'], key=lambda g: -len(dbw[g]['double']))
+        before_double = [g - 1 for g in biggest if g - 1 in wcs['gws']][:3]
+        cands = sorted(set((wcs['gws'][:4] if i == 0 else []) + before_double))
+        if not cands:
+            continue
+        if loaded is None:
+            loaded = _load_entry_squad(team_id, data)
         if isinstance(loaded, str):
             continue
         sq_ids, sell_p, bank_p, _cur = loaded
         try:
-            p['wc'] = analyse_wildcard(data, sq_ids, sell_p, bank_p, wcs['gws'],
-                                       set(bbs['gws']) if bbs and not bbs['used'] else set())
+            p['wc'] = analyse_wildcard(data, sq_ids, sell_p, bank_p, cands, bb_ok, max_candidates=len(cands))
         except Exception as e:
             print(f"  Chip planner: wildcard analysis failed: {e}")
+
+    # --- One chip a gameweek. Each chip's best week on its own can collide
+    # (FPL allows only one chip a week), so a set's chips are placed together,
+    # in different weeks, for the most points overall.
+    for p in plans:
+        st = p['st']
+        avail = lambda k: k in st and not st[k]['used'] and st[k]['gws']
+        in_set = lambda k: [r for r in rows if r['gw'] in st[k]['gws']]
+        opts, optional = {}, set()
+        if avail('bboost') and not p['await_double']:
+            opts['bboost'] = {r['gw']: r['bb_value'] for r in in_set('bboost')}
+        if avail('3xc'):
+            opts['3xc'] = {r['gw']: r['tc_score'] for r in in_set('3xc')}
+        if avail('freehit') and p['fh_worth']:
+            opts['freehit'] = {r['gw']: r['fh_excess'] for r in in_set('freehit') if r['fh_excess'] >= 4.0}
+            optional.add('freehit')
+        # A Wildcard is only played when it's worth it: its value counts above
+        # that bar, plus what its squad adds to a Bench Boost straight after.
+        wc_by_gw = {r['gw']: r for r in p['wc']} if not p['await_double'] else {}
+        if wc_by_gw:
+            opts['wildcard'] = {g: r['gain'] - WILDCARD_WORTH for g, r in wc_by_gw.items()}
+            optional.add('wildcard')
+
+        def pair_bonus(ch, wc_by_gw=wc_by_gw, opts=opts):
+            r = wc_by_gw.get(ch.get('wildcard'))
+            if r and r.get('bb_week') and ch.get('bboost') == r['bb_week']:
+                return max(r['bb_bench'] - opts['bboost'].get(r['bb_week'], 0.0), 0.0)
+            return 0.0
+        ch = assign_chip_weeks(opts, optional, pair_bonus) if opts else {}
+        p['taken'] = {k: g for k, g in ch.items() if g}
+
+        def placed(k, score):
+            g = ch.get(k)
+            best = next((r for r in rows if r['gw'] == g), None) if g else None
+            others = set(p['taken'].values()) - {g}
+            nxt = sorted((r for r in in_set(k) if r['gw'] != g and r['gw'] not in others), key=lambda r: -score(r))
+            return best, (nxt[0] if nxt else None)
+        if 'bboost' in opts:
+            p['bb'] = placed('bboost', lambda r: r['bb_value'])
+        elif p['await_double']:
+            p['bb'] = (None, None)
+        if '3xc' in opts:
+            p['tc'] = placed('3xc', lambda r: r['tc_score'])
+        if 'freehit' in opts:
+            if ch.get('freehit'):
+                p['fh'] = placed('freehit', lambda r: r['fh_excess'])
+            else:
+                p['fh_worth'] = False
+        p['wc_pick'] = wc_by_gw.get(ch.get('wildcard'))
+        r = p['wc_pick']
+        p['wc_bb'] = r if (r and r.get('bb_week') and p['bb'][0] and p['bb'][0]['gw'] == r['bb_week']) else None
 
     # --- "Boost your Bench Boost": swaps for the bench in the best BB week
     bank = float(_eh.get('bank', 0) or 0) / 10.0
@@ -15752,11 +15863,14 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
     for p in plans:
         p['boost'] = None
         bb = p['st'].get('bboost')
-        if not p['bb'][0] or fh_pool.empty or not bb or bb['used']:
+        # (not after a Wildcard: that squad is already built for the Bench Boost)
+        if not p['bb'][0] or fh_pool.empty or not bb or bb['used'] or p['wc_bb']:
             continue
+        # only weeks no other chip is placed in
+        others = {g for k, g in p['taken'].items() if k != 'bboost'}
         found = []
         for row in rows:
-            if row['gw'] in bb['gws']:
+            if row['gw'] in bb['gws'] and row['gw'] not in others:
                 try:
                     b = boosted(row)
                 except Exception as e:
@@ -15770,12 +15884,6 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
             top = max(found, key=lambda b: b['bb_after'])
             home = next((b for b in found if b['gw'] == p['bb'][0]['gw']), None)
             p['boost'] = home if home and top['bb_after'] - home['bb_after'] < 1.5 else top
-
-    # --- Double and blank gameweeks for the rest of the season
-    dbw, unscheduled = double_blank_weeks(fixtures_data, teams_df, first_gw)
-    squad_team = {int(r.id): int(r.team) for r in squad.itertuples()}
-    my_teams = list(squad_team.values())
-    tname = lambda ids: ', '.join(_team_short.get(t, str(t)) for t in ids)
 
     def boost_block(p):
         b = p.get('boost')
@@ -15799,11 +15907,15 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
                      "selling price can be a little lower.", className='cp-meta'),
         ], className='cp-boost')
 
-    def dgw_hint(st, key, best):
+    def dgw_hint(p, key, best):
+        st = p['st']
         if key not in st:
             return None
         lo, hi = st[key]['lo'], st[key]['hi']
-        d = [g for g in sorted(dbw) if lo <= g <= hi and dbw[g]['double'] and (not best or g != best['gw'])]
+        # (not a week another chip is already placed in)
+        others = {g for k, g in (p.get('taken') or {}).items() if k != key}
+        d = [g for g in sorted(dbw) if lo <= g <= hi and dbw[g]['double'] and (not best or g != best['gw'])
+             and g not in others]
         if key == 'bboost':   # weeks in range are already tried with transfers above
             d = [g for g in d if g not in future_gws]
         if not d:
@@ -15861,56 +15973,65 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
                 body.append(rivals_line(key))
         return html.Div(body, className='cp-card' + (' done' if c['used'] else ''))
 
-    def wc_bb_hint(p):
-        combos = [r for r in (p.get('wc') or []) if r.get('bb_week')]
-        if not combos:
-            return None
-        cb = max(combos, key=lambda r: r['gain'] + (r['bb_bench'] - (r['bb_current'] or 0)))
-        return html.Div(f"Or straight after a Wildcard in GW{cb['gw']}: a squad built for it has a bench "
-                        f"projecting {cb['bb_bench']:.1f} in GW{cb['bb_week']} (see Wildcard).", className='cp-meta')
+    def double_wait_text(p):
+        """Why a set's Bench Boost and Wildcard wait for a big double."""
+        later = [g for g in p['doubles_later'] if len(dbw[g]['double']) >= BIG_DOUBLE_TEAMS]
+        if (p['doubles'] or p['doubles_later']) and not later:
+            small = "; ".join(f"GW{g}: {tname(dbw[g]['double'])}" for g in p['doubles'] + p['doubles_later'])
+            return (f"The doubles scheduled so far are small ({small} play twice), too few teams to fill a "
+                    "bench. Bigger ones usually come as more matches are moved for cup ties; this updates on "
+                    "its own.")
+        if later:
+            g = later[0]
+            return (f"GW{g} is a double gameweek ({tname(dbw[g]['double'])} play twice). Choose \"Rest of "
+                    "season\" above to plan around it.")
+        return (f"No double gameweeks are scheduled in GW{p['lo']}–GW{p['hi']} yet. FPL adds them when "
+                "matches are moved for cup ties, usually from around January, and this updates on its own.")
 
-    def wildcard_card(st, res, first, back):
-        best = res[0]
-        worth = best['gain'] >= WILDCARD_WORTH
-        span = f"GW{best['gws'][0]}–{best['gws'][-1]}"
-        lines = [f"Changes {best['changes']} of your 15; the squad costs £{best['spend']:.1f}m of your "
-                 f"£{best['budget']:.1f}m. Compared with making no transfers, so your free transfers would "
-                 f"win some of this back."]
-        if not worth:
+    def wildcard_card(st, p, first, back):
+        res, chosen = p['wc'], p.get('wc_pick')
+        best = chosen or max(res, key=lambda r: r['gain'])
+        span = f"GW{best['gws'][0]}–GW{best['gws'][-1]}"
+        combo = p.get('wc_bb')
+        if chosen:
+            lines = [f"Changes {best['changes']} of your 15; the squad costs £{best['spend']:.1f}m of your "
+                     f"£{best['budget']:.1f}m. Compared with making no transfers, so your free transfers would "
+                     f"win some of this back."]
+        else:
             lines = [f"The best week ({when(best['gw'])}) gains only {best['gain']:+.1f} over {span}. A Wildcard "
-                     f"pays off when your squad needs many changes, or before a run of doubles."]
-        others = [r for r in res[1:]]
-        nxt = ("Other weeks: " + ", ".join(f"GW{r['gw']} {r['gain']:+.1f}" for r in others)) if others else None
+                     f"pays off when your squad needs many changes, or straight before a double gameweek with "
+                     f"the Bench Boost."]
+        others = [r for r in res if r is not best]
+        busy = {g: chip_names[k] for k, g in (p.get('taken') or {}).items() if k != 'wildcard'}
+        nxt = ("Other weeks: " + ", ".join(f"GW{r['gw']} {r['gain']:+.1f}" +
+                                           (f" (your {busy[r['gw']]} week)" if r['gw'] in busy else "")
+                                           for r in others)) if others else None
         extra = []
-        combos = [r for r in res if r.get('bb_week')]
-        if combos:
-            cb = max(combos, key=lambda r: r['gain'] + (r['bb_bench'] - (r['bb_current'] or 0)))
+        if combo:
             extra.append(html.Div([
-                html.Div(f"Wildcard GW{cb['gw']} → Bench Boost GW{cb['bb_week']}", className='cp-boost-head'),
+                html.Div(f"Wildcard GW{combo['gw']} → Bench Boost GW{combo['bb_week']}", className='cp-boost-head'),
                 html.Div(f"The Wildcard squad is built so its bench plays too: the bench projects "
-                         f"{cb['bb_bench']:.1f} in GW{cb['bb_week']}, against {cb['bb_current']:.1f} for your "
-                         f"current bench. The Wildcard itself gains {cb['gain']:+.1f} over "
-                         f"GW{cb['gws'][0]}–{cb['gws'][-1]}.", className='cp-why'),
+                         f"{combo['bb_bench']:.1f} in GW{combo['bb_week']}, against {combo['bb_current']:.1f} for your "
+                         f"current bench.", className='cp-why'),
             ], className='cp-boost'))
-        if worth or combos:
-            show = cb if combos and not worth else best
+        if chosen:
             order_pos = {'GKP': 0, 'DEF': 1, 'MID': 2, 'FWD': 3}
-            xi1 = set(show['weeks'][0]['xi'])
-            rows = sorted(show['squad'], key=lambda i: (order_pos.get(show['positions'].get(i), 9),
-                                                        -show['prices'].get(i, 0)))
+            xi1 = set(best['weeks'][0]['xi'])
+            rows_ = sorted(best['squad'], key=lambda i: (order_pos.get(best['positions'].get(i), 9),
+                                                         -best['prices'].get(i, 0)))
             extra.append(html.Details([
-                html.Summary(f"Wildcard squad for GW{show['gw']}"),
+                html.Summary(f"Wildcard squad for GW{best['gw']}"),
                 html.Div([html.Div([
-                    html.Span(show['positions'].get(i, ''), style={'display': 'inline-block', 'width': '40px',
+                    html.Span(best['positions'].get(i, ''), style={'display': 'inline-block', 'width': '40px',
                                                                     'color': COLORS['text_light'], 'fontSize': '12px'}),
-                    html.Span(show['names'].get(i, i), style={'fontWeight': '600' if i in xi1 else '400'}),
-                    html.Span(f"  {show['clubs'].get(i, '')} £{show['prices'].get(i, 0):.1f}m",
+                    html.Span(best['names'].get(i, i), style={'fontWeight': '600' if i in xi1 else '400'}),
+                    html.Span(f"  {best['clubs'].get(i, '')} £{best['prices'].get(i, 0):.1f}m",
                               style={'color': COLORS['text_light'], 'fontSize': '13px'}),
-                ], style={'padding': '3px 0'}) for i in rows] +
+                ], style={'padding': '3px 0'}) for i in rows_] +
                     [html.Div("Bold: starts in the first week.", className='cp-meta')]),
             ], className='lab-how', style={'marginTop': '10px'}))
-        return card(st, 'wildcard', f"Best: {when(best['gw'])}" if worth else "Hold", 'go' if worth else 'hold',
-                    f"{best['gain']:+.1f} pts over {span}" if worth else None, lines, nxt,
+        return card(st, 'wildcard', f"Best: {when(best['gw'])}" if chosen else "Hold", 'go' if chosen else 'hold',
+                    f"{best['gain']:+.1f} pts over {span}" if chosen else None, lines, nxt,
                     rivals=first, back_later=back, extra=extra)
 
     def set_cards(p, first):
@@ -15918,29 +16039,46 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
         back = first and len(plans) > 1
         if not any(st[k]['gws'] for k in st if not st[k]['used']) and not first:
             return None
-        if 'bboost' in st:
+        pair = ("Save it for the biggest double and play the Wildcard the week before, so the new squad is "
+                "built for it and all 15 have two games.")
+        if 'bboost' in st and p['await_double']:
+            single = p['bb_single']
+            out.append(card(st, 'bboost', "Hold for a double", 'hold', None, [double_wait_text(p), pair],
+                            f"Best single week so far: GW{single['gw']} (+{single['bb_value']:.1f})" if single else None,
+                            rivals=first, back_later=back))
+        elif 'bboost' in st:
             best, nxt = p['bb']
+            combo = p.get('wc_bb')
+            if combo:
+                value = f"+{combo['bb_bench']:.1f} pts"
+                lines = [f"Straight after your Wildcard in GW{combo['gw']}, with a squad built for it. Your "
+                         f"current bench would add {best['bb_value']:.1f}."]
+            else:
+                value = f"+{best['bb_value']:.1f} pts" if best else None
+                lines = [f"Your bench projects {best['bench']:.1f}" +
+                         (f"; about {best['autosub_pts']:.1f} of that would come in through auto-subs anyway."
+                          if best['autosub_pts'] >= 0.05 else ".")] if best else []
             out.append(card(st, 'bboost', f"Best: {when(best['gw'])}" if best else "No week in range",
-                            'go' if best else 'hold', f"+{best['bb_value']:.1f} pts" if best else None,
-                            [f"Your bench projects {best['bench']:.1f}" +
-                             (f"; about {best['autosub_pts']:.1f} of that would come in through auto-subs anyway."
-                              if best['autosub_pts'] >= 0.05 else ".")] if best else [],
+                            'go' if best else 'hold', value, lines,
                             f"Next best: GW{nxt['gw']} (+{nxt['bb_value']:.1f})" if nxt else None,
                             rivals=first, back_later=back,
-                            extra=[html.Div(dgw_hint(st, 'bboost', best), className='cp-why cp-dgw')
-                                   if dgw_hint(st, 'bboost', best) else None, boost_block(p), wc_bb_hint(p)]))
+                            extra=[html.Div(dgw_hint(p, 'bboost', best), className='cp-why cp-dgw')
+                                   if dgw_hint(p, 'bboost', best) else None, boost_block(p)]))
         if '3xc' in st:
             best, nxt = p['tc']
             opp = f" v {best['tc_opp']}" if best and best.get('tc_opp') else ""
+            tc_lines = [f"Projects {best['tc_pts']:.1f}, with a {best.get('tc_haul', 0):.0f}% chance of a "
+                        "big haul. Picked for ceiling as well as average, because the chip multiplies a "
+                        "haul."] if best else []
+            if best and p['await_double']:
+                tc_lines.append("A premium who plays twice in a double gameweek usually beats any single week, "
+                                "so this may move once doubles are announced.")
             out.append(card(st, '3xc', f"Best: {when(best['gw'])}" if best else "No week in range",
-                            'go' if best else 'hold', f"{best['tc_name']}{opp}" if best else None,
-                            [f"Projects {best['tc_pts']:.1f}, with a {best.get('tc_haul', 0):.0f}% chance of a "
-                             "big haul. Picked for ceiling as well as average, because the chip multiplies a "
-                             "haul."] if best else [],
+                            'go' if best else 'hold', f"{best['tc_name']}{opp}" if best else None, tc_lines,
                             (f"Next best: {nxt['tc_name']} in GW{nxt['gw']} ({nxt['tc_pts']:.1f})" if nxt else None),
                             rivals=first, back_later=back,
-                            extra=[html.Div(dgw_hint(st, '3xc', best), className='cp-why cp-dgw')
-                                   if dgw_hint(st, '3xc', best) else None]))
+                            extra=[html.Div(dgw_hint(p, '3xc', best), className='cp-why cp-dgw')
+                                   if dgw_hint(p, '3xc', best) and not p['await_double'] else None]))
         if 'freehit' in st:
             best, _ = p['fh']
             if best and p['fh_worth']:
@@ -15955,8 +16093,14 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
                                 ["No week in range stands out. Free Hits pay off in blank and double "
                                  "gameweeks, which usually appear later in the season."],
                                 rivals=first, back_later=back))
-        if 'wildcard' in st and p.get('wc'):
-            out.append(wildcard_card(st, p['wc'], first, back))
+        if 'wildcard' in st and p['await_double'] and not st['wildcard']['used']:
+            out.append(card(st, 'wildcard', "Hold for a double", 'hold', None,
+                            [double_wait_text(p),
+                             "Play it the week before the biggest double, then Bench Boost in the double: the "
+                             "new squad's bench is picked to play too."],
+                            rivals=first, back_later=back))
+        elif 'wildcard' in st and p.get('wc'):
+            out.append(wildcard_card(st, p, first, back))
         elif 'wildcard' in st:
             wc = st['wildcard']
             out.append(html.Div([
@@ -16000,8 +16144,10 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
                               ('Free Hit', 'freehit', p['fh'][0] if p['fh_worth'] else None)):
             if r:
                 clash.setdefault(r['gw'], []).append(label)
-        if p.get('wc') and p['wc'][0]['gain'] >= WILDCARD_WORTH:
-            clash.setdefault(p['wc'][0]['gw'], []).append('Wildcard')
+        if p.get('wc_pick'):
+            clash.setdefault(p['wc_pick']['gw'], []).append('Wildcard')
+        if p.get('boost') and p['bb'][0] and p['boost']['gw'] != p['bb'][0]['gw']:
+            clash.setdefault(p['boost']['gw'], []).append('Bench Boost (after the swaps)')
     clash_notes = [html.P(f"{' and '.join(v)} both point at GW{g}. Only one chip can be played a week, so play "
                           "the bigger one there and the other in its next-best week.", className='tp-hint',
                           style={'color': COLORS['warning_text'], 'fontWeight': '600'})
