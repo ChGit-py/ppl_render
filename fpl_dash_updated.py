@@ -13381,6 +13381,11 @@ def projection_rows(data, view):
             row['total'] = round(sum(week), 1)
             row['avg'] = round(sum(week) / len(gws), 1)
             row['fixtures'] = ', '.join(team_fx.get(g, 'none') for g in gws)
+            # FPL publishes xP for the next gameweek only, so the comparison
+            # covers that week alone
+            ep = _pj_num(r.get('ep_next'))
+            row['ep'] = ep
+            row['diff'] = round(week[0] - ep, 1) if ep is not None else None
         else:
             p, ep = _pj_num(r.get('proj_pts_next'), 2), _pj_num(r.get('ep_next'))
             sr = _pj_num(r.get('start_rate'), 3)
@@ -13402,7 +13407,8 @@ def _pj_columns(view, gws):
     tail = [num('Owned %', 'own'), {'name': 'News', 'id': 'news'}]
     if view == 'five':
         return (head + [num('Total', 'total'), num('Per GW', 'avg')] + [num(f'GW{g}', f'g{g}') for g in gws]
-                + [{'name': 'Fixtures', 'id': 'fixtures'}] + tail)
+                + [num(f'FPL xP GW{gws[0]}', 'ep'), num(f'vs FPL GW{gws[0]}', 'diff', '+.1f'),
+                   {'name': 'Fixtures', 'id': 'fixtures'}] + tail)
     return (head + [{'name': 'Fixture', 'id': 'fixture'}, num('Projected', 'proj'), num('FPL xP', 'ep'),
                     num('vs FPL', 'diff', '+.1f'), num('Mins', 'mins', '.0f'), num('Start %', 'start', '.0f')]
             + [num(label, c) for c, label in PJ_PARTS] + [num('10+ pts %', 'p10', '.0f')] + tail)
@@ -13423,11 +13429,10 @@ def _pj_styles(view, gws):
                    {'if': {'filter_query': f'{{{c}}} >= 6', 'column_id': c}, 'backgroundColor': '#b9f5d3',
                     'fontWeight': '700'},
                    {'if': {'filter_query': f'{{{c}}} < 1', 'column_id': c}, 'color': '#a99fae'}]
-    else:
-        st += [{'if': {'filter_query': '{diff} >= 1', 'column_id': 'diff'}, 'color': COLORS['success_text'],
-                'fontWeight': '700'},
-               {'if': {'filter_query': '{diff} <= -1', 'column_id': 'diff'}, 'color': COLORS['danger_text'],
-                'fontWeight': '700'}]
+    st += [{'if': {'filter_query': '{diff} >= 1', 'column_id': 'diff'}, 'color': COLORS['success_text'],
+            'fontWeight': '700'},
+           {'if': {'filter_query': '{diff} <= -1', 'column_id': 'diff'}, 'color': COLORS['danger_text'],
+            'fontWeight': '700'}]
     return st
 
 
@@ -13486,7 +13491,8 @@ def render_projections(visit, view, position, team, max_price, search, max_own=N
     if view == 'five':
         title = f"Gameweeks {gws[0]} to {gws[-1]}" if len(gws) > 1 else f"Gameweek {gws[0]}"
         sub = ("Projected points week by week, each against that week's opponent. Greener cells are bigger "
-               "weeks; doubles count both matches and blanks count nothing.")
+               "weeks; doubles count both matches and blanks count nothing. FPL only publishes its xP for "
+               f"the next gameweek, so FPL xP and vs FPL cover GW{gws[0]} alone.")
     else:
         title = f"Gameweek {gws[0]}"
         sub = ("Projected points and where they come from. The eight parts from Playing to Conceded add up to "
