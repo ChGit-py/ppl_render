@@ -15066,6 +15066,10 @@ def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits, mode='
     else:
         cls, title = ('good' if gain >= 2 else 'meh'), f"{gain:+.1f} projected points over {span} vs no transfers"
     extras = []
+    if plan['weeks'] and plan['weeks'][0]['ft_before'] == 0:
+        extras.append(f"No free transfer for GW{gws[0]}: a move that week costs {HIT_COST} points, "
+                      f"so the plan only makes one if it gains more than that." if int(max_hits or 0) else
+                      f"No free transfer for GW{gws[0]}, and hits are off, so the plan makes no move that week.")
     if weights:
         extras.append((f"Playing to catch rivals: players few of {own_src} own count up to "
                        f"{RIVAL_TILT * 50:.0f}% more" if mode == 'chase' else
@@ -15087,11 +15091,16 @@ def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits, mode='
     for w, (bpts, _bxi, _bcap) in zip(plan['weeks'], base_weeks):
         used = len(w['in'])
         free_used = min(used, w['ft_before'])
-        if used:
+        nxt = min(w['ft_before'] + 1, MAX_FREE_TRANSFERS)
+        if used and not free_used:
+            act = (f"{used} transfer{'s' if used != 1 else ''} with no free transfer: "
+                   f"{w['hits']} hit{'s' if w['hits'] != 1 else ''} (-{HIT_COST * w['hits']})")
+        elif used:
             act = (f"{used} transfer{'s' if used != 1 else ''}: {free_used} free"
                    + (f" + {w['hits']} hit (-{HIT_COST * w['hits']})" if w['hits'] else ''))
+        elif w['ft_before'] == 0:
+            act = f"No transfer (no free transfer this week): {nxt} free next week"
         else:
-            nxt = min(w['ft_before'] + 1, MAX_FREE_TRANSFERS)
             act = (f"Roll the transfer: {nxt} free next week" if w['ft_before'] < MAX_FREE_TRANSFERS
                    else "No transfer (free transfers at the cap)")
         moves = []
