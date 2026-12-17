@@ -2579,13 +2579,15 @@ def _market_upcoming(rec, before_round=None):
     return (rec.get('round') or 0) >= before_round
 
 
-def fit_team_ratings(records, fpl_team_ids, before_round=None, as_of=None, fdr_strength=None):
+def fit_team_ratings(records, fpl_team_ids, before_round=None, as_of=None, fdr_strength=None,
+                     prior_matches=None):
     """Weighted Poisson fit (Newton's method) of attack, defence and home
     advantage. Records flagged 'market' are bookmaker prices (the market's
     expected goals for each side) counted as extra matches — see
     MARKET_RATING_WEIGHT_UPCOMING. `before_round` / `as_of` restrict and date the fit for the
     walk-forward backtest; live use leaves both None (all data, dated now).
-    `fdr_strength` (fpl_fdr_strength) sets each team's starting point.
+    `fdr_strength` (fpl_fdr_strength) sets each team's starting point;
+    `prior_matches` overrides how firmly it's held (RATING_PRIOR_MATCHES).
     Returns {'att', 'def' (log-scale, per team), 'home', 'mu', 'league_avg',
     'n_cur', 'n_last', 'promoted'} or None when there is nothing to fit."""
     def known(r):
@@ -2650,7 +2652,8 @@ def fit_team_ratings(records, fpl_team_ids, before_round=None, as_of=None, fdr_s
     prec = np.zeros(n_par)
     for t in teams:
         a_i, d_i = S + 1 + ti[t], S + 1 + T + ti[t]
-        m = PROMOTED_PRIOR_MATCHES if t in promoted else RATING_PRIOR_MATCHES
+        m = (PROMOTED_PRIOR_MATCHES if t in promoted else
+             RATING_PRIOR_MATCHES if prior_matches is None else prior_matches)
         prec[a_i] = prec[d_i] = m * base_rate
         if t in fdr_s:
             # FPL's view: a stronger team scores more and concedes less
@@ -2728,6 +2731,28 @@ def compute_team_ratings(fixtures_data, teams_df, xg_ledger=None):
               + f"; bookmaker prices for {ratings['n_market_upcoming']} upcoming and "
                 f"{ratings['n_market_past']} past matches")
     return ratings, records
+
+
+# Fixture Outlook's "This season's xG" view: ratings from this season's
+# matches alone, held towards average only lightly (this many matches' worth)
+# so the first few games can't produce extremes.
+SEASON_ONLY_PRIOR_MATCHES = float(os.environ.get('FPL_SEASON_ONLY_PRIOR_MATCHES', '2'))
+
+
+def season_only_ratings(data):
+    """Team ratings from this season's xG alone: no bookmaker prices, no
+    FPL difficulty ratings, no last season. For comparison on the Fixture
+    Outlook only; everything else uses the full ratings."""
+    teams_df = data.get('teams_df')
+    recs = [r for r in (data.get('team_match_records') or [])
+            if r.get('season') == 'cur' and not r.get('market')]
+    if not recs or teams_df is None or teams_df.empty:
+        return None
+    try:
+        return fit_team_ratings(recs, list(teams_df['id']), prior_matches=SEASON_ONLY_PRIOR_MATCHES)
+    except Exception as e:
+        print(f"  Season-only ratings failed ({type(e).__name__}: {e})")
+        return None
 
 
 # =============================================================================
@@ -9745,6 +9770,18 @@ html.Div(id='mu-validation'),
                                                       {'label': ' Defence (clean sheet %)', 'value': 'defence'}]),
                             ], className='tp-field'),
                             html.Div([
+                                html.Label("Based on", className='f-label'),
+                                dcc.RadioItems(id='fo-basis', className='seg', value='all',
+                                               persistence=True, persistence_type='local',
+                                               options=[{'label': 'All data', 'value': 'all'},
+                                                        {'label': "This season's xG", 'value': 'season'}]),
+                                html.Div("All data: this season's xG, bookmaker prices and FPL's own "
+                                         "ratings, as used across the app. This season's xG: how teams "
+                                         "have actually played, nothing else.",
+                                         style={'color': COLORS['text_light'], 'fontSize': '12px',
+                                                'marginTop': '4px'}),
+                            ], className='tp-field tp-wide'),
+                            html.Div([
                                 html.Label("Sort teams by",
                                            className='f-label'),
                                 dcc.Dropdown(id='fo-sort', clearable=False, value='total',
@@ -13127,10 +13164,10 @@ def _outlook_why(row, gw, fx, view, fmt, ratings, names, id_by_short, season_gx,
     [Output('fo-heatmap', 'figure'), Output('fo-table', 'children'),
      Output('fo-why-store', 'data')],
     [Input('visit-fixture-outlook', 'data'), Input('fo-gws', 'value'),
-     Input('fo-view', 'value'), Input('fo-sort', 'value')],
+     Input('fo-view', 'value'), Input('fo-sort', 'value'), Input('fo-basis', 'value')],
     prevent_initial_call=True
 )
-def update_fixture_outlook(page, n_gws, view, sort_by):
+def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
     _need_visit(page)
     blank = go.Figure(); blank.update_layout(template='plotly_white', height=320)
 
@@ -13147,11 +13184,19 @@ def update_fixture_outlook(page, n_gws, view, sort_by):
     anchor_gw = data.get('fixture_anchor_gw') or (data.get('next_gw_num', 1) - 1)
     odds = data.get('odds_lambdas')
     ledger = data.get('xg_ledger')
+    ratings = data.get('team_ratings')
+    if basis == 'season':
+        # How teams have actually played: no bookmaker prices (in the ratings
+        # or on single fixtures) and no FPL difficulty ratings
+        ratings, odds = season_only_ratings(data), None
+        if not ratings:
+            return blank, html.P("Not enough matches this season to rate teams on xG alone yet.",
+                                 style={'color': COLORS['text_light']}), {}
 
     if view == 'defence':
         model = calculate_expected_clean_sheets(fixtures, teams_df, anchor_gw,
                                                 num_gws=n_gws, odds_lambdas=odds,
-                                                xg_ledger=ledger, ratings=data.get('team_ratings'))
+                                                xg_ledger=ledger, ratings=ratings)
         # fixtures: (gw, opp, venue, p_cs) — p_cs already a probability
         cell_fn = lambda v: v * 100
         fmt, unit = '{:.0f}%', 'Clean sheet %'
@@ -13160,7 +13205,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by):
     else:
         genv = calculate_goal_environment(fixtures, teams_df, anchor_gw,
                                           num_gws=n_gws, odds_lambdas=odds,
-                                          xg_ledger=ledger, ratings=data.get('team_ratings'))
+                                          xg_ledger=ledger, ratings=ratings)
         model = genv
         # fixtures: (gw, opp, venue, env_ratio) — convert ratio to goals
         cell_fn = None
@@ -13177,7 +13222,6 @@ def update_fixture_outlook(page, n_gws, view, sort_by):
     short = dict(zip(teams_df['id'], teams_df['short_name']))
     names = dict(zip(teams_df['id'], teams_df['name']))
     id_by_short = {v: k for k, v in short.items()}
-    ratings = data.get('team_ratings')
     season_gx = _team_goals_vs_xg(fixtures, ledger)
     gws = sorted({gw for v in model.values()
                   for (gw, *_rest) in (v.get('fixtures') or []) if gw})[:n_gws]
