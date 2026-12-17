@@ -948,7 +948,7 @@ def build_league_ownership(snapshots):
     """
     Per-player league-effective-ownership from pick multipliers across all
     sampled squads, plus a plain owner count. Returns (eo_pct, owner_count)
-    dicts keyed by player id. Same EO definition as the top-100 sampling:
+    dicts keyed by player id. Same EO definition as the top-managers sampling:
     bench 0, start 1, captain 2, TC 3 — so a player captained by half the
     league carries more swing than one benched by half of it.
     """
@@ -5102,7 +5102,14 @@ def run_parameter_sweep(shrink_ks=(150, 300, 450, 700, 1000)):
 # =============================================================================
 
 OVERALL_LEAGUE_ID = 314
-EO_SAMPLE_SIZE = 100
+# How many of the overall leaders to sample. Picks are fixed once a deadline
+# passes, so the sample is taken once per gameweek (and again at most every
+# EO_REFRESH_HOURS for changes in who is in the top) rather than on every
+# refresh: 1,000 squads a gameweek is about the same load as the old 100 on
+# every 3-hourly refresh.
+EO_SAMPLE_SIZE = int(os.environ.get('FPL_EO_SAMPLE', '1000'))
+EO_REFRESH_HOURS = float(os.environ.get('FPL_EO_REFRESH_HOURS', '24'))
+EO_TIME_BUDGET = float(os.environ.get('FPL_EO_TIME_BUDGET', '180'))   # seconds
 
 
 def fetch_top_manager_entry_ids(sample_size=EO_SAMPLE_SIZE):
@@ -5127,29 +5134,42 @@ def fetch_top_manager_entry_ids(sample_size=EO_SAMPLE_SIZE):
     return ids[:sample_size]
 
 
-def calculate_effective_ownership(entry_ids, gw, max_workers=8):
+def calculate_effective_ownership(entry_ids, gw, max_workers=6, time_budget=None):
     """
     Effective ownership among sampled top managers, using pick multipliers
     (0 = benched, 1 = starting, 2 = captain, 3 = triple captain). Overall
     `selected_by_percent` includes millions of abandoned teams; what moves
     rank is ownership among managers you're actually racing.
     Returns (dict of player_id -> EO%, number of squads sampled).
+    Stops early, keeping what it has, when the time budget runs out or FPL
+    starts refusing requests (so a big sample can't stall the refresh).
     """
     eo_counts = Counter()
-    n_ok = 0
+    n_ok, n_fail = 0, 0
+    t0 = time.time()
+    budget = EO_TIME_BUDGET if time_budget is None else time_budget
+    max_fail = max(30, len(entry_ids) // 5)
 
     def _fetch(eid):
         return fetch_team_picks(eid, gw)
 
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    try:
         futures = [executor.submit(_fetch, eid) for eid in entry_ids]
         for future in as_completed(futures):
             picks_data = future.result()
             if not picks_data or 'picks' not in picks_data:
-                continue
-            n_ok += 1
-            for p in picks_data['picks']:
-                eo_counts[p['element']] += p.get('multiplier', 1)
+                n_fail += 1
+            else:
+                n_ok += 1
+                for p in picks_data['picks']:
+                    eo_counts[p['element']] += p.get('multiplier', 1)
+            if n_fail > max_fail or time.time() - t0 > budget:
+                print(f"  EO sampling stopped early ({n_ok} squads, {n_fail} failed, "
+                      f"{time.time() - t0:.0f}s)")
+                break
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
     if n_ok == 0:
         return {}, 0
@@ -6456,7 +6476,7 @@ _CACHE_KEYS = [
     'xg_ledger', 'odds_lambdas', 'odds_last_refresh', 'football_data_last_sync', 'scorer_odds',
     'xcs_next', 'delta_basis', 'deadline_owners',
     'pred_logs', 'gw_actuals', 'model_scoreboard', 'model_log_status',
-    'team_ratings', 'team_match_records',
+    'team_ratings', 'team_match_records', 'top_eo_cache', 'top_eo_n',
 ]
 
 # Bump whenever the shape of cached data changes, or at a season rollover.
@@ -7123,14 +7143,33 @@ def refresh_heavy_data():
                 cur = DATA.get('current_gw')
             eo_gw = cur['id'] if cur else None
             if eo_gw:
-                entry_ids = fetch_top_manager_entry_ids()
-                eo_map, n_ok = calculate_effective_ownership(entry_ids, eo_gw)
+                # Once per gameweek: reuse this gameweek's sample while it's fresh
+                eo_cache = DATA.get('top_eo_cache') or {}
+                if (eo_cache.get('gw') == eo_gw and eo_cache.get('eo')
+                        and time.time() - eo_cache.get('at', 0) < EO_REFRESH_HOURS * 3600):
+                    eo_map, n_ok = eo_cache['eo'], eo_cache['n']
+                    print(f"  EO reused from GW{eo_gw}'s sample of {n_ok} top squads")
+                else:
+                    entry_ids = fetch_top_manager_entry_ids()
+                    eo_map, n_ok = calculate_effective_ownership(entry_ids, eo_gw)
+                    del entry_ids
+                    # Keep the previous sample if this one fell well short of it
+                    if (n_ok < 20 or (eo_cache.get('gw') == eo_gw and eo_cache.get('eo')
+                                      and n_ok < 0.5 * eo_cache.get('n', 0))):
+                        if eo_cache.get('gw') == eo_gw and eo_cache.get('eo'):
+                            eo_map, n_ok = eo_cache['eo'], eo_cache['n']
+                            print(f"  EO sample short — kept the earlier one ({n_ok} squads)")
+                    else:
+                        with DATA_LOCK:
+                            DATA['top_eo_cache'] = {'gw': eo_gw, 'at': time.time(), 'eo': eo_map, 'n': n_ok}
+                        print(f"  EO computed from {n_ok} top squads")
                 if n_ok >= 20:
                     df_active['top_eo'] = df_active['id'].map(eo_map).fillna(0).round(1)
-                    print(f"  EO computed from {n_ok} top squads")
+                    with DATA_LOCK:
+                        DATA['top_eo_n'] = n_ok
                 else:
                     print(f"  EO sample too small ({n_ok} squads) — skipped")
-                del eo_map, entry_ids
+                del eo_map
             else:
                 print("  No current GW yet — EO skipped until GW1 starts")
         except Exception as e:
