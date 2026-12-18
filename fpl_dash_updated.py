@@ -10894,6 +10894,12 @@ html.Div(id='xcs-form-note'),
                                       inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
                         ], className='tp-field'),
                         html.Div([
+                            html.Label("Free transfers now", className='f-label'),
+                            dcc.Dropdown(id='cp-ft', options=[{'label': str(i), 'value': i} for i in range(0, 6)],
+                                         value=1, clearable=False, searchable=False,
+                                         persistence=True, persistence_type='local'),
+                        ], className='tp-field tp-narrow'),
+                        html.Div([
                             html.Label("Look ahead", className='f-label'),
                             dcc.RadioItems(id='cp-horizon', className='seg', value=10,
                                            options=[{'label': 'Next 10 GWs', 'value': 10},
@@ -15429,12 +15435,13 @@ def load_my_squad_view(n_clicks, _ts, team_id, free_transfers):
     Output('cp-content', 'children'),
     Input('cp-load-btn', 'n_clicks'),
     [State('cp-team-id', 'value'), State('cp-horizon', 'value'),
-     State('cp-league-id', 'value'), State('pending-transfers', 'data')],
+     State('cp-league-id', 'value'), State('cp-ft', 'value'), State('pending-transfers', 'data')],
     prevent_initial_call=True
 )
 @with_pending
-def analyse_chip_windows_view(n_clicks, team_id, horizon, league_id):
-    out = analyse_chip_windows(n_clicks, team_id, horizon, league_id)
+def analyse_chip_windows_view(n_clicks, team_id, horizon, league_id, free_transfers):
+    out = analyse_chip_windows(n_clicks, team_id, horizon, league_id,
+                               1 if free_transfers is None else free_transfers)
     note = pending_note_for(team_id)
     return html.Div([note, out]) if note else out
 
@@ -15525,56 +15532,80 @@ def double_blank_weeks(fixtures_data, teams_df, from_gw):
     return out, unscheduled
 
 
-def bench_boost_moves(players, pool, bank, max_moves=2):
-    """Up to `max_moves` swaps of this week's bench players for better
-    same-position players you can afford (current prices, 3-per-club rule),
-    each picked greedily for the biggest gain in that week. `players` are
-    the squad's dicts for the week (id, name, position, proj, team_id, price,
-    exp_mins); `pool` has id, web_name, position, team, price, proj_gw.
+# "Boost it": swaps for the Bench Boost week's bench. Each swap is judged on
+# that week (where all 15 score) plus the BB_AFTER_WEEKS after it at half
+# weight (a bench player's later points only count when he makes your XI),
+# so a one-week rental doesn't win. Each has to add BB_MOVE_MIN, since it
+# spends a free transfer you could otherwise roll.
+BB_AFTER_WEEKS = 4
+BB_AFTER_WEIGHT = 0.5
+BB_MOVE_MIN = 1.0
+BB_MAX_MOVES = 3
+
+
+def bench_boost_moves(players, pool, bank, n_moves, sell=None, after_in=None, after_out=None, top_k=6):
+    """The best set of up to `n_moves` swaps of the Bench Boost week's bench
+    players for same-position players you can afford (selling prices + bank,
+    3-per-club rule), chosen together rather than one at a time.
+    `players`: the squad's dicts for the week (id, name, position, proj,
+    team_id, price). `pool`: id, web_name, position, team, price, proj_gw.
+    `after_in` / `after_out`: {id: points over the weeks after}.
     Returns (moves, new player list)."""
     cur = [dict(p) for p in players]
+    if n_moves <= 0:
+        return [], cur
+    sell, after_in, after_out = sell or {}, after_in or {}, after_out or {}
     _, bench = pick_best_xi(cur)
-    swappable = {p['id'] for p in bench}
-    clubs = {}
-    for p in cur:
-        clubs[p['team_id']] = clubs.get(p['team_id'], 0) + 1
-    moves = []
-    for _ in range(max_moves):
-        owned = {p['id'] for p in cur}
-        best = None
-        for p in cur:
-            if p['id'] not in swappable:
-                continue
-            c = pool[(pool['position'] == p['position']) & (pool['price'] <= p['price'] + bank + 1e-9)
-                     & ~pool['id'].isin(owned)]
-            if c.empty:
-                continue
-            ok = c['team'].map(lambda t: clubs.get(t, 0) < 3 or t == p['team_id'])
-            c = c[ok]
-            if c.empty:
-                continue
-            top = c.loc[c['proj_gw'].idxmax()]
-            gain = float(top['proj_gw']) - p['proj']
-            if gain >= 0.5 and (best is None or gain > best[0]):
-                best = (gain, p, top)
-        if best is None:
-            break
-        gain, p, top = best
-        new = {'id': int(top['id']), 'name': top['web_name'], 'position': p['position'],
-               'proj': float(top['proj_gw']), 'team_id': int(top['team']), 'price': float(top['price']),
-               'exp_mins': float(top.get('exp_mins_next', np.nan)) if 'exp_mins_next' in top else np.nan,
-               'haul': 0.0, 'tc_score': 0.0}
-        bank -= new['price'] - p['price']
-        clubs[p['team_id']] -= 1
-        clubs[new['team_id']] = clubs.get(new['team_id'], 0) + 1
-        cur = [new if q['id'] == p['id'] else q for q in cur]
-        swappable.discard(p['id'])
-        moves.append({'out': p['name'], 'out_id': p['id'], 'in': new['name'], 'in_id': new['id'],
-                      'in_team': new['team_id'], 'in_price': new['price'], 'gain': round(gain, 1)})
-    return moves, cur
+    owned = {p['id'] for p in cur}
+    clubs = Counter(p['team_id'] for p in cur)
+    cands = {}
+    for p in bench:
+        sp = float(sell.get(p['id'], p['price']))
+        c = pool[(pool['position'] == p['position']) & (pool['price'] <= sp + bank + 1e-9)
+                 & ~pool['id'].isin(owned)]
+        if c.empty:
+            continue
+        bbg = pd.to_numeric(c['proj_gw'], errors='coerce').fillna(0.0) - p['proj']
+        later_in = c['id'].map(lambda i: after_in.get(int(i), 0.0)).astype(float)
+        later = later_in - after_out.get(p['id'], 0.0)
+        c = c.assign(bbg=bbg, later_in=later_in, score=bbg + BB_AFTER_WEIGHT * later)
+        c = c[(c['bbg'] >= 0.5) & (c['score'] >= BB_MOVE_MIN)].nlargest(top_k, 'score')
+        if not c.empty:
+            cands[p['id']] = (p, sp, list(c.itertuples(index=False)))
+    best_score, best = 0.0, None
+    for k in range(1, min(n_moves, len(cands)) + 1):
+        for subset in itertools.combinations(list(cands), k):
+            for combo in itertools.product(*(cands[pid][2] for pid in subset)):
+                ins = [int(r.id) for r in combo]
+                if len(set(ins)) != k:
+                    continue
+                if sum(float(r.price) - cands[pid][1] for pid, r in zip(subset, combo)) > bank + 1e-9:
+                    continue
+                cc = Counter(clubs)
+                for pid, r in zip(subset, combo):
+                    cc[cands[pid][0]['team_id']] -= 1
+                    cc[int(r.team)] += 1
+                if max(cc.values()) > 3:
+                    continue
+                tot = sum(float(r.score) for r in combo)
+                if tot > best_score + 1e-9:
+                    best_score, best = tot, list(zip(subset, combo))
+    if not best:
+        return [], cur
+    moves, swap = [], {}
+    for pid, r in best:
+        p = cands[pid][0]
+        swap[pid] = {'id': int(r.id), 'name': r.web_name, 'position': p['position'],
+                     'proj': float(r.proj_gw), 'team_id': int(r.team), 'price': float(r.price),
+                     'exp_mins': np.nan, 'haul': 0.0, 'tc_score': 0.0}
+        moves.append({'out': p['name'], 'out_id': pid, 'in': r.web_name, 'in_id': int(r.id),
+                      'in_team': int(r.team), 'in_price': float(r.price), 'gain': round(float(r.bbg), 1),
+                      'later_in': round(float(r.later_in), 1),
+                      'later_out': round(float(after_out.get(pid, 0.0)), 1)})
+    return moves, [swap.get(q['id'], q) for q in cur]
 
 
-def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
+def analyse_chip_windows(n_clicks, team_id, horizon, league_id, free_transfers=1):
     if not team_id:
         return html.Div([html.P("Enter your FPL team ID above.", className='tp-hint',
                                 style={'textAlign': 'center'})], style=CARD_STYLE)
@@ -15645,6 +15676,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
     squad_id_set = set(int(i) for i in squad_ids)
 
     has_lam = 'xgi_lam_neutral' in squad.columns
+    _pool_proj = {}          # gameweek -> the pool's projections (reused by Boost it)
     has_mins = 'exp_mins_next' in squad.columns
     rows = []
     for g in future_gws:
@@ -15692,6 +15724,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
         if not fh_pool.empty:
             fh_pool['proj_gw'] = project_pool_for_gw(fh_pool, gw_lookup.get(g, {}),
                                                      avail_col_for_week(g - gw_num))
+            _pool_proj[g] = fh_pool['proj_gw'].to_numpy(copy=True)
             fh_best, fh_xi, fh_meta = optimise_free_hit_xi(fh_pool, fh_budget)
         fh_delta = round(max(fh_best - xi_total, 0.0), 1)
         # Keep the actual XI, not just the total — the whole point of a Free
@@ -15937,22 +15970,39 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
 
     # --- "Boost your Bench Boost": swaps for the bench in the best BB week
     bank = float(_eh.get('bank', 0) or 0) / 10.0
-    p5 = (dict(zip(dfa['id'], pd.to_numeric(dfa['proj_pts_5'], errors='coerce')))
-          if 'proj_pts_5' in dfa.columns else {})
-    _pool_cache = {}
+    ft_now = min(max(int(free_transfers or 0), 0), MAX_FREE_TRANSFERS)
+    if loaded is None:
+        loaded = _load_entry_squad(team_id, data)
+    sell_now = loaded[1] if not isinstance(loaded, str) else {}
+    rows_by_gw = {r['gw']: r for r in rows}
+
+    def free_by(g):
+        """Free transfers you'll have at GW g's deadline if you make none before."""
+        return min(ft_now + (g - first_gw), MAX_FREE_TRANSFERS)
+
+    def pool_for(g):
+        return fh_pool.assign(proj_gw=_pool_proj[g]) if g in _pool_proj else None
 
     def boosted(row):
         g = row['gw']
-        if g not in _pool_cache:
-            _pool_cache[g] = fh_pool.assign(proj_gw=project_pool_for_gw(fh_pool, gw_lookup.get(g, {}),
-                                                                        avail_col_for_week(g - gw_num)))
-        moves, after = bench_boost_moves(row['players'], _pool_cache[g], bank)
+        n_free = free_by(g)
+        pool_g = pool_for(g)
+        if n_free <= 0 or pool_g is None:
+            return None
+        weeks_after = [w for w in future_gws if w > g and w in _pool_proj][:BB_AFTER_WEEKS]
+        after_in, after_out = {}, {}
+        for w in weeks_after:
+            for pid, v in zip(fh_pool['id'].astype(int), _pool_proj[w]):
+                after_in[pid] = after_in.get(pid, 0.0) + float(v)
+            for q in rows_by_gw[w]['players']:
+                after_out[q['id']] = after_out.get(q['id'], 0.0) + q['proj']
+        moves, after = bench_boost_moves(row['players'], pool_g, bank, min(n_free, BB_MAX_MOVES),
+                                         sell=sell_now, after_in=after_in, after_out=after_out)
         if not moves:
             return None
         xi2, bench2 = pick_best_xi(after)
-        for m in moves:
-            m['out_p5'], m['in_p5'] = p5.get(m['out_id']), p5.get(m['in_id'])
-        return {'gw': g, 'moves': moves, 'bb_before': row['bb_value'],
+        return {'gw': g, 'moves': moves, 'bb_before': row['bb_value'], 'n_free': n_free,
+                'weeks_after': weeks_after,
                 'bb_after': round(max(sum(q['proj'] for q in bench2) - estimate_autosub_points(xi2, bench2), 0.0), 1),
                 'total_before': row['squad_total'], 'total_after': round(sum(q['proj'] for q in after), 1)}
 
@@ -15986,14 +16036,21 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
     def boost_block(p):
         b = p.get('boost')
         if not b:
+            best = p['bb'][0]
+            if best and not p.get('wc_bb') and free_by(best['gw']) <= 0:
+                return html.Div(f"No free transfer before GW{best['gw']}, so no swaps are suggested to boost "
+                                f"the bench: each would cost {HIT_COST} points.", className='cp-meta')
             return None
+        wa = b['weeks_after']
+        span = (f"GW{wa[0]}" if len(wa) == 1 else f"GW{wa[0]}\u2013GW{wa[-1]}") if wa else ''
         items = [html.Li([html.B(m['out']), " \u2192 ", html.B(m['in']),
                           f" ({_team_short.get(m['in_team'], '')}, \u00a3{m['in_price']:.1f}m): "
                           f"+{m['gain']:.1f} in GW{b['gw']}" +
-                          (f"; next 5 GWs from now {m['in_p5']:.1f} vs {m['out_p5']:.1f}"
-                           if m.get('in_p5') is not None and m.get('out_p5') is not None
-                           and not (pd.isna(m['in_p5']) or pd.isna(m['out_p5'])) else '')])
+                          (f"; {span} after it: {m['later_in']:.1f} vs {m['later_out']:.1f}" if wa else '')])
                  for m in b['moves']]
+        k, nf = len(b['moves']), b['n_free']
+        uses = (f"Uses {k} of the {nf} free transfer{'s' if nf != 1 else ''} you'll have by GW{b['gw']}, "
+                f"if you make no other transfers before then. ")
         return html.Div([
             html.Div("Boost it", className='cp-boost-head'),
             html.Ul(items),
@@ -16001,8 +16058,10 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
                      else None, className='cp-why cp-dgw'),
             html.Div(f"Bench Boost in GW{b['gw']}: +{b['bb_before']:.1f} \u2192 +{b['bb_after']:.1f}; all 15 project "
                      f"{b['total_before']:.1f} \u2192 {b['total_after']:.1f} that week.", className='cp-boost-sum'),
-            html.Div("Make these with free transfers in the weeks before. Uses current prices; your "
-                     "selling price can be a little lower.", className='cp-meta'),
+            html.Div(uses + ("Swaps are chosen on that week and the weeks after it, so they're not one-week "
+                             "picks. " if wa else "") +
+                     ("Uses your selling prices." if sell_now else
+                      "Uses current prices; your selling price can be a little lower."), className='cp-meta'),
         ], className='cp-boost')
 
     def dgw_hint(p, key, best):
