@@ -7750,6 +7750,11 @@ app.index_string = '''
             .person-meta { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             .person-stat { font-size: 13px; color: var(--muted); margin-top: 4px; }
             .person-stat b { color: var(--brand); font-size: 15px; }
+            .person-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+            .person.linked { position: relative; cursor: pointer; transition: border-color .15s ease; }
+            .person.linked:hover { border-color: var(--brand); }
+            .person-link { flex: 0 0 auto; }
+            .person-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 
             .chip-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 28px; }
             .chip-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; box-shadow: var(--shadow); }
@@ -11603,9 +11608,10 @@ def update_home_tab(n):
                 f"{most_selected_now['ownership']:.1f}%" if most_selected_now is not None else ''), " owned"]),
             _home_person(best_value_now, "Best value", [html.B(
                 f"{best_value_now['points_per_million']:.2f}" if best_value_now is not None else ''),
-                " points per £m"]),
+                " points per £m"], 'value', 'Value'),
             _home_person(top_form_now, "In form", [html.B(
-                f"{top_form_now['form']:.1f}" if top_form_now is not None else ''), " form"]),
+                f"{top_form_now['form']:.1f}" if top_form_now is not None else ''), " form"],
+                         'form', 'Form'),
         ], className='people-grid'),
 
         _home_section_head("Chips", f"Played in {gw_label}, and the share of teams that have used each "
@@ -11718,7 +11724,9 @@ def _home_section_head(title, sub, page=None, link=None):
     ], className='section-head')
 
 
-def _home_person(player, tag, stat):
+def _home_person(player, tag, stat, page=None, link=None):
+    """Spotlight card. With `page`, the whole card opens that page (the link's
+    click area is stretched over the card in CSS)."""
     if player is None:
         return html.Div([html.Div([html.Span(tag, className='person-tag'),
                                    html.Div("Not available yet", className='person-meta')],
@@ -11730,9 +11738,11 @@ def _home_person(player, tag, stat):
             html.Div(player['web_name'], className='person-name'),
             html.Div(f"{player['team_name']} | {player['position']} | £{player['price']:.1f}m",
                      className='person-meta'),
-            html.Div(stat, className='person-stat'),
+            html.Div([html.Div(stat, className='person-stat'),
+                      _home_jump(f"{link} →", page, 'link-btn person-link') if page else None],
+                     className='person-foot'),
         ], className='person-body'),
-    ], className='person')
+    ], className='person' + (' linked' if page else ''))
 
 
 def _home_chips(chips, season_chips):
