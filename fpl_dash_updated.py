@@ -1331,36 +1331,6 @@ def optimise_free_hit_xi(pool, budget, max_per_club=3, pool_depth=60):
     return round(best_total, 1), best_xi, best_meta
 
 
-def estimate_autosub_points(xi, bench):
-    """
-    Points the bench would have contributed ANYWAY, through autosubs, if you
-    did NOT play Bench Boost.
-
-    Bench Boost's real value is bench total MINUS this. The planner used to
-    count the full bench total, which overstates the chip by a few points
-    every week and nudges you into playing it earlier than you should.
-
-    Approximation: each XI player's chance of not appearing comes from
-    expected minutes (p_blank = 1 - min(1, exp_mins/60)); the expected
-    number of autosubs is their sum, capped at three outfield subs, and each
-    one is credited with the mean projection of the bench players actually
-    capable of coming on (i.e. those with a fixture).
-    """
-    eligible = [b for b in bench if b.get('proj', 0) > 0 and b.get('position') != 'GKP']
-    if not eligible:
-        return 0.0
-    exp_subs = 0.0
-    for p in xi:
-        mins = p.get('exp_mins')
-        if mins is None or (isinstance(mins, float) and np.isnan(mins)):
-            continue
-        exp_subs += 1.0 - min(1.0, max(float(mins), 0.0) / 60.0)
-    exp_subs = min(exp_subs, 3.0, float(len(eligible)))
-    mean_bench = float(np.mean([b['proj'] for b in eligible]))
-    total_bench = sum(b.get('proj', 0) for b in bench)
-    return round(min(exp_subs * mean_bench, total_bench), 2)
-
-
 def pick_best_xi(players):
     """
     Formation-legal best XI from a 15-man squad list of dicts with keys
@@ -15826,7 +15796,6 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
     squad_id_set = set(int(i) for i in squad_ids)
 
     has_lam = 'xgi_lam_neutral' in squad.columns
-    has_mins = 'exp_mins_next' in squad.columns
     rows = []
     for g in future_gws:
         players = []
@@ -15853,17 +15822,13 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
             players.append({'id': int(r.id), 'price': float(getattr(r, 'price', 0) or 0),
                             'name': r.web_name, 'position': r.position, 'proj': proj,
                             'team_id': r.team, 'haul': round(p_haul * 100, 1),
-                            'tc_score': round(tc_score, 2),
-                            'exp_mins': (float(getattr(r, 'exp_mins_next', np.nan))
-                                         if has_mins else np.nan)})
+                            'tc_score': round(tc_score, 2)})
         xi, bench = pick_best_xi(players)
         xi_total = sum(p['proj'] for p in xi)
         bench_total = sum(p['proj'] for p in bench)
 
-        # Bench Boost's TRUE value: bench points you wouldn't have banked
-        # via autosubs anyway.
-        autosub_pts = estimate_autosub_points(xi, bench)
-        bb_value = round(max(bench_total - autosub_pts, 0.0), 1)
+        # Bench Boost: the four bench players' projected points
+        bb_value = round(bench_total, 1)
 
         # Free Hit's TRUE value: best XI money can buy this GW, minus the XI
         # you'd have fielded. Positive on blanks (your side is broken) AND on
@@ -15897,7 +15862,8 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
         rows.append({
             'gw': g, 'xi': round(xi_total, 1), 'bench': round(bench_total, 1),
             'squad_total': round(xi_total + bench_total, 1),
-            'bb_value': bb_value, 'autosub_pts': autosub_pts,
+            'bb_value': bb_value,
+            'bench_players': [(q['name'], q['proj']) for q in sorted(bench, key=lambda q: -q['proj'])],
             'fh_best': fh_best, 'fh_delta': fh_delta, 'fh_detail': fh_detail,
             'fh_spend': fh_meta.get('xi_spend', round(sum(d['price'] for d in fh_detail), 1)),
             'fh_reserve': fh_meta.get('bench_reserve', 0.0),
@@ -16268,8 +16234,11 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
             # Every week left when there are only a few, otherwise the runner-up
             left = [r for r in rows if r['gw'] in st['bboost']['gws']]
             if best and not combo and 1 < len(left) <= 6:
-                lines = ["Your bench by week: " + ", ".join(f"GW{r['gw']} {r['bb_value']:.1f}" for r in left) + "."]
+                lines = ["By week: " + ", ".join(f"GW{r['gw']} {r['bb_value']:.1f}" for r in left) + "."]
                 nxt = None
+            if best and not combo:
+                lines.insert(0, f"Your bench in GW{best['gw']}: " +
+                             ", ".join(f"{n} {v:.1f}" for n, v in best['bench_players']) + ".")
             out.append(card(st, 'bboost', f"Best: {when(best['gw'])}" if best else "No week in range",
                             'go' if best else 'hold', value, lines,
                             f"Next best: GW{nxt['gw']} (+{nxt['bb_value']:.1f})" if nxt else None,
@@ -16441,7 +16410,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id):
     folds.append(html.Details([
         html.Summary("How it's worked out"),
         html.P("Everything assumes you keep your current fifteen. Doubles count both matches and blanks count "
-               "nothing. Bench Boost is worth your bench's points minus what auto-subs would bring in anyway. "
+               "nothing. Bench Boost is the projected points of the four players left out of your best XI that week. "
                "Triple Captain picks the player with the best mix of projected points and chance of a big haul. "
                "Free Hit compares the best team your budget can buy that week with the XI you'd field, and only "
                f"counts what's above the usual gap (about {_fh_baseline:.0f} points, which the best possible "
