@@ -7881,6 +7881,7 @@ app.index_string = '''
             .tp-field.tp-wide { flex: 2 1 260px; }
             .tp-field.tp-narrow { flex: 0 1 140px; }
             .tp-field.tp-auto { flex: 0 0 auto; }
+            .tp-field.tp-id { flex: 0 1 190px; }          /* team and league IDs: short on a wide screen */
             .tp-verdict { border-radius: 14px; padding: 14px 18px; margin: 14px 0 12px; }
             .tp-verdict.good { background: #e6fff2; color: var(--green-ink); }
             .tp-verdict.meh { background: #fff8e1; color: #7a5600; }
@@ -8020,6 +8021,7 @@ app.index_string = '''
             .tpn-compare > summary { font-weight: 700; font-size: 18px; color: var(--brand); cursor: pointer; }
             @media (max-width: 700px) {
                 .tp-field.tp-narrow { flex: 1 1 120px; }
+                .tp-field.tp-id { flex: 1 1 100%; }
                 .tp-field.tp-auto:last-child { flex: 1 1 100%; }
                 .tp-side .nm { font-size: 16px; }
                 .tp-side .big { font-size: 21px; }
@@ -9264,14 +9266,14 @@ html.Div(id='mu-validation'),
                         html.Div([
                             html.Label("FPL team ID", className='f-label'),
                             dcc.Input(id='mr-team-id', type='number', placeholder='e.g. 1234567', debounce=True,
-                                      inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
-                        ], className='tp-field'),
+                                      inputMode='numeric', className='f-input'),
+                        ], className='tp-field tp-id'),
                         html.Div([
                             html.Label("Compare with a rank (optional)",
                                        className='f-label'),
                             dcc.Input(id='mr-target', type='number', placeholder='e.g. 100000', min=1, step=1,
-                                      debounce=True, inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
-                        ], className='tp-field'),
+                                      debounce=True, inputMode='numeric', className='f-input'),
+                        ], className='tp-field tp-id'),
                         html.Div([
                             html.Button("Show my rank", id='mr-go', n_clicks=0, className='tp-go',
                                         style={'backgroundColor': COLORS['primary'], 'color': 'white',
@@ -10988,7 +10990,7 @@ html.Div(id='xcs-form-note'),
                                 html.Label("Mini-league to win (ID)", className='f-label'),
                                 dcc.Input(id='tp-league', type='number', placeholder='e.g. 123456',
                                           inputMode='numeric', className='f-input'),
-                            ], className='tp-field'),
+                            ], className='tp-field tp-id'),
                         ], className='tp-controls tpn-top'),
                         html.Div([
                             html.Div([
@@ -11047,13 +11049,13 @@ html.Div(id='xcs-form-note'),
                         html.Div([
                             html.Label("FPL team ID", className='f-label'),
                             dcc.Input(id='cp-team-id', type='number', placeholder='e.g. 1234567',
-                                      inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
-                        ], className='tp-field'),
+                                      inputMode='numeric', className='f-input'),
+                        ], className='tp-field tp-id'),
                         html.Div([
                             html.Label("League ID (optional)", className='f-label'),
-                            dcc.Input(id='cp-league-id', type='number', placeholder="to see rivals' chips",
-                                      inputMode='numeric', style={'width': '100%', 'padding': '8px'}),
-                        ], className='tp-field'),
+                            dcc.Input(id='cp-league-id', type='number', placeholder='e.g. 123456',
+                                      inputMode='numeric', className='f-input'),
+                        ], className='tp-field tp-id'),
                         html.Div([
                             html.Label("Look ahead", className='f-label'),
                             dcc.RadioItems(id='cp-horizon', className='seg', value=10,
@@ -11080,10 +11082,10 @@ html.Div(id='xcs-form-note'),
                 html.Div([
                     html.Div([
                         _field("FPL team ID", dcc.Input(id='dd-team-id', type='number', placeholder='e.g. 1234567',
-                                                         inputMode='numeric', className='f-input')),
+                                                         inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
                         _field("Mini-league to win (ID)", dcc.Input(id='dd-league-id', type='number',
                                                                      placeholder='Optional', inputMode='numeric',
-                                                                     className='f-input')),
+                                                                     className='f-input'), cls='tp-field tp-id'),
                         html.Div(html.Button("Get my instructions", id='dd-load-btn', n_clicks=0, className='tp-go',
                                              style={'backgroundColor': COLORS['primary'], 'color': 'white',
                                                     'border': 'none', 'padding': '11px 22px', 'fontSize': '15px',
@@ -11112,8 +11114,8 @@ html.Div(id='xcs-form-note'),
                         ]),
                         ],
                         extra=[
-                        _filter_bar(_field('League ID', dcc.Input(id='rv-league-id', type='number', placeholder='e.g. 123456', inputMode='numeric', className='f-input')),
-                                    _field('Your team ID (optional)', dcc.Input(id='rv-my-id', type='number', placeholder='e.g. 1234567', inputMode='numeric', className='f-input')),
+                        _filter_bar(_field('League ID', dcc.Input(id='rv-league-id', type='number', placeholder='e.g. 123456', inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
+                                    _field('Your team ID (optional)', dcc.Input(id='rv-my-id', type='number', placeholder='e.g. 1234567', inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
                                     html.Div(html.Button('Load league', id='rv-load-btn', n_clicks=0, className='tp-go', style={'backgroundColor': COLORS['primary'], 'color': 'white', 'border': 'none', 'padding': '11px 22px', 'fontSize': '15px', 'cursor': 'pointer', 'width': '100%'}), className='tp-field tp-auto')),
                         html.P("Your league ID is in the address of the league standings page: "
                                "fantasy.premierleague.com/leagues/123456/standings/c. Leagues bigger than 20 show "
@@ -11131,7 +11133,7 @@ html.Div(id='xcs-form-note'),
                         "Your squad with form, fixtures and injury flags, and this week's transfer.",
                         extra=[
                         _filter_bar(_field('FPL team ID', dcc.Input(id='squad-team-id-input', type='number', placeholder='e.g. 1234567',
-                                                                         debounce=False, inputMode='numeric', className='f-input')),
+                                                                         debounce=False, inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
                                     html.Div(html.Button('Load my squad', id='squad-load-btn', n_clicks=0, className='tp-go', style={'backgroundColor': COLORS['primary'], 'color': 'white', 'border': 'none', 'padding': '11px 22px', 'fontSize': '15px', 'cursor': 'pointer', 'width': '100%'}), className='tp-field tp-auto')),
                         html.P("Your team ID is in the address of your Points page: "
                                "fantasy.premierleague.com/entry/1234567/...", className='tp-hint'),
