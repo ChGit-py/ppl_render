@@ -7952,6 +7952,10 @@ app.index_string = '''
             .card-p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
             .filter-bar { background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 16px;
                           padding: 16px 18px; margin-bottom: 20px; box-shadow: var(--shadow); }
+            /* No up/down arrows on number boxes, on any page */
+            input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+            input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button {
+                -webkit-appearance: none; appearance: none; margin: 0; }
             .f-label { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 6px; color: var(--text, #1c1221); }
             .f-input { width: 100%; box-sizing: border-box; height: 38px; padding: 0 10px; border-radius: 8px;
                        border: 1px solid #d3ccda; font: inherit; }
