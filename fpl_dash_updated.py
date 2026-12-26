@@ -8825,11 +8825,10 @@ def _card(title, desc, *children, how=None, how_title="How to read this"):
     return html.Div(body, style=CARD_STYLE)
 
 
-def _price_dropdown(id_, value=16):
-    """Max price as a dropdown (sliders are fiddly with a thumb). Same values as the old slider."""
-    opts = [{'label': 'Any price', 'value': 16}] + [{'label': f"Up to £{v:g}m", 'value': v}
-                                                    for v in (4.5, 5, 5.5, 6, 6.5, 7, 8, 9, 10, 11, 12, 13)]
-    return dcc.Dropdown(id=id_, options=opts, value=value, clearable=False, searchable=False)
+def _price_box(id_):
+    """Max price to type in, e.g. 7.5; empty means any price."""
+    return dcc.Input(id=id_, type='number', value=None, min=0, placeholder='Any', debounce=0.6,
+                     inputMode='decimal', className='f-input')
 
 
 def _table_polish(numeric_ids, hidden=()):
@@ -9313,9 +9312,9 @@ html.Div(id='mu-validation'),
                                              clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('bonus-price')
+                                _price_box('bonus-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
@@ -9418,9 +9417,9 @@ html.Div(id='mu-validation'),
                                              value='All', clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('consistency-price')
+                                _price_box('consistency-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. games",
@@ -9527,9 +9526,9 @@ html.Div(id='mu-validation'),
                                              clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('defcon-price')
+                                _price_box('defcon-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
@@ -9611,9 +9610,9 @@ html.Div(id='mu-validation'),
                                              clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('xg-price')
+                                _price_box('xg-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
@@ -9681,7 +9680,7 @@ html.Div(id='mu-validation'),
                            [{'label': p, 'value': p} for p in ['GKP', 'DEF', 'MID', 'FWD']], value='All', clearable=False)),
                     _field("Team", dcc.Dropdown(id='under-team', options=[{'label': 'All', 'value': 'All'}] +
                            [{'label': t, 'value': t} for t in sorted(df['team_name'].unique())], value='All', clearable=False)),
-                    _field("Max price", _price_dropdown('under-price')),
+                    _field("Max price (£m)", _price_box('under-price')),
                     _field("Min minutes", dcc.Input(id='under-minutes', type='number', value=DEF_MINS_HI, min=0, step=10,
                                                     debounce=True, inputMode='numeric', className='f-input'), 'tp-field tp-narrow'),
                 ),
@@ -9734,7 +9733,7 @@ html.Div(id='mu-validation'),
                            [{'label': p, 'value': p} for p in ['GKP', 'DEF', 'MID', 'FWD']], value='All', clearable=False)),
                     _field("Team", dcc.Dropdown(id='value-team', options=[{'label': 'All', 'value': 'All'}] +
                            [{'label': t, 'value': t} for t in sorted(df['team_name'].unique())], value='All', clearable=False)),
-                    _field("Max price", _price_dropdown('value-price')),
+                    _field("Max price (£m)", _price_box('value-price')),
                     _field("Min minutes", dcc.Input(id='value-minutes', type='number', value=DEF_MINS_LO, min=0, step=10,
                                                     debounce=True, inputMode='numeric', className='f-input'), 'tp-field tp-narrow'),
                 ),
@@ -9781,9 +9780,9 @@ html.Div(id='mu-validation'),
                                              clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('form-price')
+                                _price_box('form-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
@@ -9861,9 +9860,9 @@ html.Div(id='mu-validation'),
                                              clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('cs-price')
+                                _price_box('cs-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
@@ -10104,9 +10103,9 @@ html.Div(id='mu-validation'),
                                              clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('fdr-price')
+                                _price_box('fdr-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
@@ -10256,9 +10255,9 @@ html.Div(id='mu-validation'),
                                              value='All', clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('diff-price')
+                                _price_box('diff-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Max. ownership %",
@@ -10402,9 +10401,8 @@ html.Div(id='mu-validation'),
                                                  [{'label': t, 'value': t} for t in sorted(df['team_name'].unique())]),
                         ], className='tp-field'),
                         html.Div([
-                            html.Label("Max price", className='f-label'),
-                            dcc.Input(id='pj-price', type='number', value=None, placeholder='Any', debounce=True,
-                                      style={'width': '100%', 'padding': '8px', 'fontSize': '14px'}),
+                            html.Label("Max price (£m)", className='f-label'),
+                            _price_box('pj-price'),
                         ], className='tp-field'),
                         html.Div([
                             html.Label("Max. owned (%)", className='f-label'),
@@ -10482,9 +10480,9 @@ html.Div(id='mu-validation'),
                                              value='All', clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('cap-price')
+                                _price_box('cap-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
@@ -10634,9 +10632,9 @@ html.Div(id='mu-validation'),
                                              value='All', clearable=False)
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Max price",
+                                html.Label("Max price (£m)",
                                            className='f-label'),
-                                _price_dropdown('xfer-price')
+                                _price_box('xfer-price')
                             ], className='tp-field tp-wide'),
                             html.Div([
                                 html.Label("Min. minutes",
@@ -11672,7 +11670,7 @@ def filter_data(position, team, max_price, min_minutes, positions_allowed=None):
     # violates min/max/step — comparing a column against None raises and
     # silently kills the whole page. Coerce every input to a safe value.
     min_minutes = 0 if min_minutes is None else min_minutes
-    max_price = 20 if max_price is None else max_price
+    max_price = 20 if max_price in (None, '') else max_price
     position = position or 'All'
     team = team or 'All'
 
@@ -12316,7 +12314,7 @@ def update_consistency(position, team, max_price, min_games, min_minutes, _n):
     # Guard invalid/blank inputs (Dash sends None for out-of-step values)
     min_games = 1 if min_games is None else min_games
     min_minutes = 0 if min_minutes is None else min_minutes
-    max_price = 20 if max_price is None else max_price
+    max_price = 20 if max_price in (None, '') else max_price
     # Filter to players with consistency data
     data = get_data()
     dfa = data['df_active']
