@@ -821,10 +821,10 @@ def build_rank_card(history, overall_rank):
                      style={'fontSize': '13px', 'color': 'rgba(255,255,255,0.6)', 'marginTop': '2px'}),
         ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '4px', 'flex': '0 1 auto'}),
         html.Div(spark, style={'flex': '1 1 220px', 'minWidth': '180px', 'alignSelf': 'center'}),
-    ], style={'background': COLORS['primary'], 'borderRadius': '12px', 'padding': '22px 24px',
+    ], style={'background': COLORS['primary'], 'borderRadius': '6px', 'padding': '22px 24px',
               'marginBottom': '20px', 'display': 'flex', 'gap': '24px', 'flexWrap': 'wrap',
               'alignItems': 'center', 'backgroundImage':
-                  'linear-gradient(135deg, #37003c 60%, #4a0a52 100%)'})
+                  '#37003c'})
 
 
 def fetch_entry_transfers(entry_id):
@@ -5594,10 +5594,10 @@ COLORS = {
     'card_bg': '#ffffff',
     'text_dark': '#37003c',
     'text_light': '#6b5c70',
-    'success': '#00ff87',
-    'warning': '#ffab1b',
+    'success': '#12a866',
+    'warning': '#eda100',
     'danger': '#e90052',
-    'info': '#04f5ff',
+    'info': '#1795a8',
     'success_text': '#00813f',
     'warning_text': '#8a5300',
     'danger_text': '#c4003f',
@@ -5608,8 +5608,9 @@ import plotly.io as pio
 # hairline grid, muted axis text and a white hover label. Figures name
 # 'plotly_white', so the house style is applied to that template.
 _tpl = pio.templates['plotly_white']
-_tpl.layout.font = dict(family="Outfit, Arial, sans-serif", color='#37003c', size=13)
-_tpl.layout.colorway = ['#37003c', '#00c46a', '#e90052', '#00a5b5', '#ffab1b', '#8e44ad', '#6b7c93']
+_tpl.layout.font = dict(family="Archivo, Arial, sans-serif", color='#37003c', size=13)
+_tpl.layout.colorway = ['#37003c', '#12a866', '#e90052', '#1795a8', '#eda100', '#8e44ad', '#6b7c93']
+_tpl.layout.margin = dict(t=44, r=16, b=48, l=56)
 _tpl.layout.paper_bgcolor = 'rgba(0,0,0,0)'
 _tpl.layout.plot_bgcolor = 'rgba(0,0,0,0)'
 for _ax in ('xaxis', 'yaxis'):
@@ -5617,34 +5618,136 @@ for _ax in ('xaxis', 'yaxis'):
                             tickfont=dict(color='#6b5c70', size=12),
                             title=dict(font=dict(color='#6b5c70', size=13)))
 _tpl.layout.hoverlabel = dict(bgcolor='#ffffff', bordercolor='#e2dae6',
-                              font=dict(family="Outfit, Arial, sans-serif", color='#37003c', size=13))
+                              font=dict(family="Archivo, Arial, sans-serif", color='#37003c', size=13))
 _tpl.layout.legend = dict(font=dict(size=12, color='#6b5c70'))
 _tpl.layout.title = dict(font=dict(size=16, color='#37003c'))
 pio.templates['plotly_white'] = _tpl
 pio.templates.default = 'plotly_white'
 
 # FPL's typeface, Premier Sans, is a bespoke licensed font that can't be
-# served from here; Outfit is the closest free geometric match.
-FONT_FAMILY = "Outfit, Arial, sans-serif"
+# served from here; Archivo has the width range to do both jobs: condensed for
+# titles and figures, normal for reading.
+FONT_FAMILY = "Archivo, Arial, sans-serif"
 
 CARD_STYLE = {
-    'backgroundColor': COLORS['card_bg'],
-    'borderRadius': '16px',
-    'padding': '24px',
-    'marginBottom': '20px',
-    'boxShadow': '0 1px 2px rgba(55,0,60,0.04), 0 4px 16px rgba(55,0,60,0.04)',
-    'border': '1px solid #ece6ef'
+    # A section, not a box: a rule above and room to breathe
+    'padding': '30px 0 34px',
+    'borderTop': '1px solid #e0d6e4',
 }
 
-STAT_CARD_STYLE = {
-    'backgroundColor': COLORS['card_bg'],
-    'borderRadius': '16px',
-    'padding': '20px',
-    'textAlign': 'center',
-    'boxShadow': '0 1px 2px rgba(55,0,60,0.04), 0 4px 16px rgba(55,0,60,0.04)',
-    'border': '1px solid #ece6ef',
-    'minHeight': '140px'
-}
+# --- How charts are drawn ----------------------------------------------------
+MUTED_BAR = '#bfa3c9'
+_HOVER_WORDS = {'team_name': 'Team', 'price': 'Price', 'form': 'Form', 'ppg': 'Points per game', 'minutes': 'Minutes',
+                'ownership': 'Owned %', 'total_points': 'Points', 'points_per_million': 'Points per £m',
+                'defcon': 'Defcons', 'defcon_per_90': 'Defcons per 90', 'defcon_vs_bonus': 'Above the threshold',
+                'bonus_games': 'Bonus games', 'qualifying_games': 'Games', 'hit_rate': 'Hit rate %',
+                'avg_defcon_qualifying': 'Average defcons', 'assists': 'Assists', 'expected_assists': 'xA',
+                'xgi_diff_per_90': 'Above xGI per 90', 'threat_per_90': 'Threat per 90',
+                'creativity_per_90': 'Creativity per 90', 'clean_sheets': 'Clean sheets',
+                'goals_conceded': 'Goals conceded', 'next_opponent': 'Next', 'next_venue': 'Venue',
+                'away_ppg': 'Away', 'home_ppg': 'Home', 'fixture_string': 'Fixtures', 'avg_fdr_5': 'Average difficulty',
+                'net_transfers_gw': 'Net transfers', 'cost_change_start': 'Price change', 'transfers_in_gw': 'In',
+                'transfers_out_gw': 'Out', 'position': 'Position'}
+
+
+def ranked_bars(fig, ref=None):
+    """A column chart redrawn as a ranked list: names level down the left,
+    each value at the end of its bar, no axes to read across from.
+    ref: (value, label) for a line to compare against."""
+    t = fig.data[0]
+    names, vals = [str(x) for x in t.x], [float(v) for v in t.y]
+    n = len(vals)
+    if not n:
+        return fig
+    if max(vals) <= 0:                       # all losses: the length is the size of the loss
+        vals = [-v for v in vals]
+    hover = (t.hovertemplate or '%{x}: %{y}<extra></extra>').replace('%{x', '%{hovertext').replace('%{y', '%{x')
+    out = go.Figure(go.Bar(
+        x=vals, y=list(range(n)), orientation='h', marker=dict(color=t.marker.color), text=t.text,
+        textposition='outside', textfont=dict(size=14, color=COLORS['primary']), cliponaxis=False,
+        customdata=t.customdata, hovertext=names, hovertemplate=hover))
+    lo, hi = min(vals + [0]), max(vals + [ref[0] if ref else 0, 0.01])
+    out.update_layout(
+        template='plotly_white', height=30 * n + (58 if ref else 26), bargap=0.32, showlegend=False,
+        margin=dict(l=min(8 * max(len(x) for x in names) + 14, 150), r=10, t=36 if ref else 6, b=6),
+        xaxis=dict(visible=False, fixedrange=True, range=[lo * 1.25, hi * (1.06 + 0.032 * max(len(str(x)) for x in (t.text if t.text is not None else [''])))]),
+        yaxis=dict(range=[n - 0.4, -0.6], tickmode='array', tickvals=list(range(n)), ticktext=names, showgrid=False,
+                   zeroline=False, fixedrange=True, tickfont=dict(size=14, color=COLORS['primary'])))
+    if ref:
+        out.add_vline(x=ref[0], line_width=1.5, line_color=COLORS['primary'], line_dash='dot')
+        out.add_annotation(x=ref[0], y=1, yref='paper', yshift=20, text=ref[1], showarrow=False,
+                           font=dict(size=13, color=COLORS['text_light']))
+    return out
+
+
+def tidy_scatter(fig, x_title, y_title, line=None, score=None, n=7):
+    """A scatter that says who's who: the players who stand out are named on
+    the chart, the key sits above it and the axes say what they measure.
+    line: words for the diagonal. score: f(x, y) for who to name (default:
+    the highest)."""
+    dots = [t for t in fig.data if t.mode == 'markers' and t.x is not None and len(t.x)]
+    tag = None
+    pts = [(float(x), float(y), str(nm)) for t in dots
+           for x, y, nm in zip(t.x, t.y, t.hovertext if t.hovertext is not None else [''] * len(t.x))
+           if x is not None and y is not None and not (pd.isna(x) or pd.isna(y))]
+    for t in fig.data:
+        if t.mode == 'markers':
+            h = t.hovertemplate or ''
+            for k in re.findall(r'(?:^|<br>)([a-z_0-9]+)=', h):
+                h = h.replace(f'{k}=', f"{_HOVER_WORDS.get(k, k.replace('_', ' ').capitalize())}: ")
+            t.hovertemplate = re.sub(r'([A-Za-z0-9%)])=%', r'\1: %', re.sub(r'(<br>|^)(?:P|p)osition[=:] ?[A-Z]+', '', h))
+            t.marker.line = dict(width=1, color='#ffffff')
+            t.marker.opacity = 0.8
+            if t.marker.sizeref:
+                t.marker.sizeref = t.marker.sizeref * 2.6
+            else:
+                t.marker.size = 9
+        elif t.mode == 'lines':
+            t.line = dict(dash='dot', color=COLORS['text_light'], width=1.5)
+            t.showlegend = False
+            if line:
+                tag = (float(t.x[-1]), float(t.y[0]) + 0.6 * (float(t.y[-1]) - float(t.y[0])))
+                fig.add_annotation(x=tag[0], y=tag[1], text=line, showarrow=False, xanchor='right',
+                                   font=dict(size=13, color=COLORS['text_light']))
+    if pts:
+        xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+        x0, y0 = min(xs), min(ys)
+        w, h = (max(xs) - x0) or 1, (max(ys) - y0) or 1
+        # Room is judged for a phone (about 290 x 310 for the plot), so a name
+        # never lands on another name or on somebody else's dot at any width
+        at = [((q[0] - x0) / w * 290, (q[1] - y0) / h * 310) for q in pts]
+        used = [((tag[0] - x0) / w * 290 - 45, (tag[1] - y0) / h * 310, 45)] if tag else []
+        named = 0
+        for x, y, nm in sorted(pts, key=lambda q: -(score(q[0], q[1]) if score else q[1])):
+            px_, py_, half = (x - x0) / w * 290, (y - y0) / h * 310, len(nm) * 3.5 + 3
+            for dx, dy, anchor in ((9, 0, 'left'), (-9, 0, 'right'), (0, 15, 'center'), (0, -15, 'center')):
+                cx = px_ + (dx + half if dx > 0 else dx - half if dx < 0 else 0)
+                cy = py_ + dy
+                if (not nm or cx - half < -12 or cx + half > 304
+                        or any(abs(cx - u) < half + v and abs(cy - q) < 17 for u, q, v in used)
+                        or any(abs(cx - u) < half + 4 and abs(cy - q) < 11 and (abs(u - px_) > 0.5 or abs(q - py_) > 0.5)
+                               for u, q in at)):
+                    continue
+                used.append((cx, cy, half))
+                named += 1
+                fig.add_annotation(x=x, y=y, text=nm, showarrow=False, xanchor=anchor, xshift=dx, yshift=dy,
+                                   font=dict(size=13, color=COLORS['primary']))
+                break
+            if named >= n:
+                break
+    fig.update_layout(
+        template='plotly_white', height=460, margin=dict(l=44, r=14, t=74, b=52), font=dict(family=FONT_FAMILY),
+        legend=dict(title=None, orientation='h', x=0, xanchor='left', y=1, yanchor='top', yref='container',
+                    font=dict(size=14), itemsizing='constant', bgcolor='rgba(0,0,0,0)'),
+        xaxis=dict(title=dict(text=x_title, font=dict(size=14, color=COLORS['primary'])), showgrid=False, zeroline=False,
+                   showline=True, linecolor='#cdbfd3', ticks='outside', tickcolor='#cdbfd3', fixedrange=True),
+        yaxis=dict(title=None, zeroline=False, fixedrange=True, gridcolor='#efe9f2'))
+    fig.add_annotation(x=0, y=1, xref='paper', yref='paper', yshift=16, xshift=-34, text=y_title, showarrow=False,
+                       xanchor='left', font=dict(size=14, color=COLORS['primary']))
+    return fig
+
+
+STAT_CARD_STYLE = {'padding': '0'}
 
 TABLE_STYLE_CELL = {
     'textAlign': 'left',
@@ -5655,12 +5758,10 @@ TABLE_STYLE_CELL = {
 }
 
 TABLE_STYLE_HEADER = {
-    'backgroundColor': '#f8f5fa',
-    'color': COLORS['text_light'],
-    'fontWeight': '700',
-    'textTransform': 'uppercase',
-    'fontSize': '11.5px',
-    'letterSpacing': '0.06em',
+    'backgroundColor': '#ffffff',
+    'color': COLORS['text_dark'],
+    'fontWeight': '600',
+    'fontSize': '13.5px',
     'padding': '12px 14px'
 }
 
@@ -7432,7 +7533,7 @@ app.index_string = '''
         {%css%}
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+        <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..900&display=swap" rel="stylesheet">
         <style>
             /* ================================================================
                DESIGN TOKENS
@@ -7443,15 +7544,15 @@ app.index_string = '''
                 --green-ink: #00813f;
                 --cyan: #04f5ff;
                 --accent: #e90052;
-                --bg: #f5f3f7;
+                --bg: #ffffff;
                 --surface: #ffffff;
-                --surface-2: #faf8fb;
-                --border: #ece6ef;
+                --surface-2: #f6f1f8;
+                --border: #e0d6e4;
                 --border-strong: #d8cfdd;
                 --text: #37003c;
                 --muted: #6b5c70;
                 --focus: 0 0 0 3px rgba(55, 0, 60, 0.14);
-                --shadow: 0 1px 2px rgba(55, 0, 60, 0.04), 0 4px 16px rgba(55, 0, 60, 0.04);
+                --shadow: none;
                 --shadow-lg: 0 12px 32px rgba(55, 0, 60, 0.14);
                 --hdr-h: 64px;
                 --rail-w: 92px;
@@ -7466,7 +7567,7 @@ app.index_string = '''
             * { box-sizing: border-box; }
             html, body { margin: 0; background: var(--bg); }
             body {
-                font-family: 'Outfit', Arial, sans-serif; color: var(--text);
+                font-family: 'Archivo', Arial, sans-serif; color: var(--text);
                 -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
             }
             button, input, select, textarea { font-family: inherit; }
@@ -7485,21 +7586,20 @@ app.index_string = '''
                 gap: 12px; width: 100%; padding: 0 20px;
             }
             .hdr-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; }
-            .hdr-logo { height: 40px; width: 40px; border-radius: 10px; object-fit: contain; flex: 0 0 auto; }
+            .hdr-logo { height: 40px; width: 40px; border-radius: 6px; object-fit: contain; flex: 0 0 auto; }
             .hdr-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
             .hdr-title {
                 color: #ffffff; font-weight: 700; font-size: 18px; letter-spacing: -0.01em;
                 white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             }
             .hdr-sub {
-                color: var(--green); font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em;
-                text-transform: uppercase; margin-top: 3px;
+                color: var(--green); font-size: 13px; font-weight: 700; margin-top: 3px;
             }
             .hdr-short { display: none; }
             .hdr-status { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
             .hdr-texts {
                 display: flex; align-items: center; gap: 8px; padding: 7px 14px;
-                border-radius: 999px; background: rgba(255, 255, 255, 0.08);
+                border-radius: 5px; background: rgba(255, 255, 255, 0.08);
                 border: 1px solid rgba(255, 255, 255, 0.12); white-space: nowrap;
             }
             .hdr-dot {
@@ -7508,7 +7608,7 @@ app.index_string = '''
             }
             .hdr-gw { color: #ffffff; font-weight: 600; font-size: 13px; }
             .hdr-sep { color: rgba(255, 255, 255, 0.4); font-size: 13px; }
-            .hdr-updated { color: rgba(255, 255, 255, 0.72); font-size: 12.5px; }
+            .hdr-updated { color: rgba(255, 255, 255, 0.72); font-size: 13px; }
             .fpl-stripe { height: 3px; background: linear-gradient(90deg, var(--green), var(--cyan)); }
 
             /* Refresh button: only when opened from the home screen, where
@@ -7541,8 +7641,8 @@ app.index_string = '''
             .sec-btn {
                 display: flex; flex-direction: column; align-items: center; justify-content: center;
                 gap: 6px; width: 100%; min-height: 66px; padding: 8px 2px; border: 0;
-                border-radius: 14px; background: transparent; color: var(--muted);
-                font-size: 12.5px; font-weight: 600; cursor: pointer;
+                border-radius: 6px; background: transparent; color: var(--muted);
+                font-size: 13px; font-weight: 600; cursor: pointer;
                 transition: background 0.15s, color 0.15s;
             }
             @media (hover: hover) {
@@ -7551,7 +7651,7 @@ app.index_string = '''
             }
             .sec-btn:focus-visible, .tab:focus-visible { outline: none; box-shadow: var(--focus); }
             .sec-ico {
-                width: 52px; height: 32px; border-radius: 999px; display: flex;
+                width: 52px; height: 32px; border-radius: 5px; display: flex;
                 align-items: center; justify-content: center; transition: background 0.15s;
             }
             .sec-ico::before {
@@ -7579,7 +7679,7 @@ app.index_string = '''
             }
 
             /* Footer link: small text, but a comfortable tap target */
-            #app-footer { text-align: center; font-size: 11px; color: var(--muted); padding: 20px 0 0; }
+            #app-footer { text-align: center; font-size: 13px; color: var(--muted); padding: 20px 0 0; }
             #app-footer a { display: inline-block; padding: 10px 6px; font-weight: 600; }
 
             /* Page tabs: a fixed row above the scrolling content. It scrolls
@@ -7627,7 +7727,7 @@ app.index_string = '''
 
             /* Primary buttons (all set inline in the app's purple) */
             #content-area button[style*="background-color: rgb(55, 0, 60)"] {
-                border-radius: 10px !important; font-weight: 700 !important;
+                border-radius: 6px !important; font-weight: 700 !important;
                 box-shadow: 0 1px 2px rgba(55, 0, 60, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.08);
                 transition: filter 0.15s, transform 0.05s;
             }
@@ -7637,7 +7737,7 @@ app.index_string = '''
             /* Text inputs */
             #content-area input[type="number"], #content-area input[type="text"],
             #content-area input[type="search"] {
-                border: 1px solid var(--border-strong) !important; border-radius: 10px !important;
+                border: 1px solid var(--border-strong) !important; border-radius: 6px !important;
                 background: #ffffff; color: var(--text); outline: none;
                 transition: border-color 0.15s, box-shadow 0.15s;
             }
@@ -7649,7 +7749,7 @@ app.index_string = '''
 
             /* Dropdowns */
             .Select-control {
-                border: 1px solid var(--border-strong) !important; border-radius: 10px !important;
+                border: 1px solid var(--border-strong) !important; border-radius: 6px !important;
                 box-shadow: none !important; transition: border-color 0.15s, box-shadow 0.15s;
             }
             .Select-control:hover { border-color: #b9adc0 !important; }
@@ -7657,7 +7757,7 @@ app.index_string = '''
                 border-color: var(--brand) !important; box-shadow: var(--focus) !important;
             }
             .Select-menu-outer {
-                border: 1px solid var(--border) !important; border-radius: 12px !important;
+                border: 1px solid var(--border) !important; border-radius: 6px !important;
                 box-shadow: var(--shadow-lg) !important; margin-top: 6px !important;
                 overflow: hidden; z-index: 600 !important;
             }
@@ -7666,7 +7766,7 @@ app.index_string = '''
             .Select-option.is-selected { background: #efe4f2 !important; font-weight: 600; }
             .Select--multi .Select-value {
                 background: #f3ecf5 !important; border: 1px solid #e3d6e8 !important;
-                color: var(--brand) !important; border-radius: 999px !important;
+                color: var(--brand) !important; border-radius: 5px !important;
             }
             .Select--multi .Select-value-icon { border-right: 1px solid #e3d6e8 !important; }
             .Select-arrow { border-top-color: var(--muted) !important; }
@@ -7676,12 +7776,12 @@ app.index_string = '''
             .rc-slider-handle { border-color: var(--brand) !important; }
             .rc-slider-handle:focus, .rc-slider-handle:active { box-shadow: var(--focus) !important; }
             .rc-slider-dot-active { border-color: var(--brand) !important; }
-            .rc-slider-tooltip-inner { background-color: var(--brand) !important; border-radius: 8px !important; }
+            .rc-slider-tooltip-inner { background-color: var(--brand) !important; border-radius: 5px !important; }
 
             /* Tables */
             .dash-spreadsheet-container {
                 overflow-x: auto !important; -webkit-overflow-scrolling: touch;
-                border: 1px solid var(--border); border-radius: 12px; background: #ffffff;
+                border: 1px solid var(--border); border-radius: 6px; background: #ffffff;
             }
             .dash-spreadsheet-container .dash-spreadsheet-inner th,
             .dash-spreadsheet-container .dash-spreadsheet-inner td {
@@ -7707,7 +7807,7 @@ app.index_string = '''
             .previous-next-container { padding: 10px 4px 0; }
             .previous-next-container button {
                 border: 1px solid var(--border) !important; background: #ffffff !important;
-                border-radius: 8px !important; min-width: 34px; min-height: 30px; cursor: pointer;
+                border-radius: 5px !important; min-width: 34px; min-height: 30px; cursor: pointer;
             }
             .previous-next-container .page-number { font-weight: 600; color: var(--muted); }
 
@@ -7717,7 +7817,7 @@ app.index_string = '''
             /* Horizontal scroll for wide fixture grids, all screen sizes */
             .chart-scroll { overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
 
-            /* Squad Builder result rows: name/club left, price/score right */
+            /* Squad builder result rows: name/club left, price/score right */
             .sq-pos-card { flex: 1 1 300px; min-width: 0; }
             .sq-row { display: flex; justify-content: space-between; align-items: center;
                       gap: 12px; padding: 10px 0; border-bottom: 1px solid #f0f0f0; }
@@ -7729,13 +7829,13 @@ app.index_string = '''
             .lineup-list li::marker { color: #00813f; font-size: 1.15em; }
 
             /* Player headshots — keep the box stable while fallbacks resolve */
-            .player-photo { object-fit: cover; background: #efeaf3; border-radius: 8px; }
+            .player-photo { object-fit: cover; background: #efeaf3; border-radius: 5px; }
 
             /* ================================================================
                HOME
             ================================================================ */
             .home-hero {
-                position: relative; overflow: hidden; border-radius: 20px; color: #ffffff;
+                position: relative; overflow: hidden; border-radius: 6px; color: #ffffff;
                 padding: 28px 28px 26px; margin: 4px 0 20px;
                 background: radial-gradient(120% 140% at 100% 0%, rgba(4, 245, 255, 0.28) 0%, rgba(4, 245, 255, 0) 45%),
                             radial-gradient(90% 120% at 0% 100%, rgba(0, 255, 135, 0.22) 0%, rgba(0, 255, 135, 0) 50%),
@@ -7744,20 +7844,20 @@ app.index_string = '''
             }
             .home-hero-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; align-items: flex-end; }
             .home-eyebrow {
-                font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+                font-size: 13px; font-weight: 700;
                 color: var(--green); margin: 0 0 8px;
             }
             .home-hero h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.025em; margin: 0; font-weight: 800; }
             .home-hero-sub { color: rgba(255, 255, 255, 0.78); font-size: 15px; margin: 8px 0 0; }
             .home-countdown {
                 background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(255, 255, 255, 0.16);
-                border-radius: 14px; padding: 12px 16px; text-align: right; min-width: 170px;
+                border-radius: 6px; padding: 12px 16px; text-align: right; min-width: 170px;
             }
             .home-countdown-num { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
-            .home-countdown-lbl { font-size: 12.5px; color: rgba(255, 255, 255, 0.72); }
+            .home-countdown-lbl { font-size: 13px; color: rgba(255, 255, 255, 0.72); }
             .home-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
             .home-action {
-                border: 0; border-radius: 999px; padding: 10px 16px; font-size: 14px; font-weight: 700;
+                border: 0; border-radius: 5px; padding: 10px 16px; font-size: 14px; font-weight: 700;
                 cursor: pointer; background: rgba(255, 255, 255, 0.12); color: #ffffff;
                 border: 1px solid rgba(255, 255, 255, 0.18); transition: background 0.15s;
             }
@@ -7767,11 +7867,11 @@ app.index_string = '''
 
             .tile-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 28px; }
             .tile {
-                background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+                background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
                 padding: 16px 18px; box-shadow: var(--shadow); min-width: 0;
             }
             .tile-label {
-                font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+                font-size: 13px; font-weight: 700;
                 color: var(--muted); margin: 0 0 6px;
             }
             .tile-value { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; color: var(--brand); }
@@ -7788,7 +7888,7 @@ app.index_string = '''
 
             .model-strip {
                 display: grid; grid-template-columns: 1.3fr repeat(3, minmax(0, 1fr)); gap: 0;
-                background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+                background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
                 box-shadow: var(--shadow); margin-bottom: 28px; overflow: hidden;
             }
             .model-strip > div { padding: 16px 18px; border-left: 1px solid var(--border); min-width: 0; }
@@ -7802,15 +7902,14 @@ app.index_string = '''
             .people-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 28px; }
             .person {
                 display: flex; gap: 14px; align-items: center; background: var(--surface);
-                border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px;
+                border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px;
                 box-shadow: var(--shadow); min-width: 0;
             }
             .person img { width: 54px; height: 68px; flex: 0 0 auto; }
             .person-body { min-width: 0; flex: 1 1 auto; }
             .person-tag {
-                display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
-                text-transform: uppercase; color: var(--brand); background: rgba(0, 255, 135, 0.22);
-                padding: 3px 8px; border-radius: 999px; margin-bottom: 6px;
+                display: inline-block; font-size: 13px; font-weight: 700; color: var(--brand); background: rgba(0, 255, 135, 0.22);
+                padding: 3px 8px; border-radius: 5px; margin-bottom: 6px;
             }
             .person-name { font-size: 17px; font-weight: 800; color: var(--brand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             .person-meta { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -7823,28 +7922,27 @@ app.index_string = '''
             .person-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 
             .chip-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 28px; }
-            .chip-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; box-shadow: var(--shadow); }
+            .chip-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; box-shadow: var(--shadow); }
             .chip-name { font-weight: 700; font-size: 14px; color: var(--brand); }
             .chip-num { font-size: 22px; font-weight: 800; color: var(--brand); margin-top: 2px; }
-            .chip-sub { font-size: 12.5px; color: var(--muted); }
-            .chip-bar { height: 6px; border-radius: 999px; background: #f0eaf3; margin-top: 10px; overflow: hidden; }
-            .chip-bar > div { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--green), var(--cyan)); }
+            .chip-sub { font-size: 13px; color: var(--muted); }
+            .chip-bar { height: 6px; border-radius: 5px; background: #f0eaf3; margin-top: 10px; overflow: hidden; }
+            .chip-bar > div { height: 100%; border-radius: 5px; background: linear-gradient(90deg, var(--green), var(--cyan)); }
 
             /* ================================================================
                MODEL LAB
             ================================================================ */
             .lab-verdict {
-                background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--green);
-                border-radius: 16px; box-shadow: var(--shadow); padding: 18px 22px; margin-bottom: 16px;
+                background: var(--surface); border: 1px solid var(--border);
+                border-radius: 6px; box-shadow: var(--shadow); padding: 18px 22px; margin-bottom: 16px;
             }
-            .lab-verdict.behind { border-left-color: var(--cyan); }
             .lab-verdict h2 { margin: 2px 0 6px; font-size: 24px !important; }
             .lab-verdict-text { margin: 0; color: var(--muted); font-size: 15px; max-width: 900px; }
             .lab-verdict .lab-note { margin-top: 10px; }
             .vs-row { display: flex; gap: 8px; margin: 8px 0; }
-            .vs-side { flex: 1 1 0; min-width: 0; border-radius: 12px; padding: 8px 10px; background: var(--surface-2); }
+            .vs-side { flex: 1 1 0; min-width: 0; border-radius: 6px; padding: 8px 10px; background: var(--surface-2); }
             .vs-side.win { background: #e6fff2; }
-            .vs-who { font-size: 12px; font-weight: 700; color: var(--muted); }
+            .vs-who { font-size: 13px; font-weight: 700; color: var(--muted); }
             .vs-num { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; color: var(--brand); line-height: 1.2; }
             .vs-side.win .vs-num { color: var(--green-ink); }
             .lab-card-head {
@@ -7857,17 +7955,17 @@ app.index_string = '''
             .lab-controls { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
             .lab-search { width: 220px; height: 38px; padding: 0 12px; font-size: 14px; }
             .lab-note { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
-            .lab-warn { background: #fff8e1; color: #7a5600; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
+            .lab-warn { background: #fff8e1; color: #7a5600; border-radius: 6px; padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
             .lab-empty {
-                background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 16px;
+                background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 6px;
                 padding: 30px 24px; text-align: center; margin-bottom: 14px;
             }
             .lab-empty-title { font-size: 21px; font-weight: 800; color: var(--brand); margin: 4px 0 8px; letter-spacing: -0.01em; }
             .lab-empty-text { color: var(--muted); max-width: 640px; margin: 0 auto; }
             /* Segmented control (radio buttons shown as a two-way switch) */
-            .seg { display: inline-flex; background: #f1ecf4; border-radius: 12px; padding: 4px; gap: 4px; max-width: 100%; }
+            .seg { display: inline-flex; background: #f1ecf4; border-radius: 6px; padding: 4px; gap: 4px; max-width: 100%; }
             .seg label {
-                display: inline-flex !important; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px;
+                display: inline-flex !important; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 5px;
                 font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; white-space: nowrap;
             }
             @supports selector(:has(*)) {
@@ -7875,31 +7973,31 @@ app.index_string = '''
                 .seg label:has(input:checked) { background: #ffffff; color: var(--brand); box-shadow: 0 1px 3px rgba(55, 0, 60, 0.14); }
                 .seg label:has(input:focus-visible) { box-shadow: var(--focus); }
             }
-            /* Transfer Planner */
+            /* Transfer planner */
             .tp-controls { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-end; margin-bottom: 4px; }
             .tp-field { flex: 1 1 160px; min-width: 0; }
             .tp-field.tp-wide { flex: 2 1 260px; }
             .tp-field.tp-narrow { flex: 0 1 140px; }
             .tp-field.tp-auto { flex: 0 0 auto; }
             .tp-field.tp-id { flex: 0 1 190px; }          /* team and league IDs: short on a wide screen */
-            .tp-verdict { border-radius: 14px; padding: 14px 18px; margin: 14px 0 12px; }
+            .tp-verdict { border-radius: 6px; padding: 14px 18px; margin: 14px 0 12px; }
             .tp-verdict.good { background: #e6fff2; color: var(--green-ink); }
             .tp-verdict.meh { background: #fff8e1; color: #7a5600; }
             .tp-verdict.bad { background: #fde8ef; color: var(--danger-ink, #c4003f); }
             .tp-verdict-title { font-size: 19px; font-weight: 800; letter-spacing: -0.01em; }
             .tp-verdict-sub { font-size: 14px; margin-top: 3px; color: var(--text); opacity: 0.85; }
             .tp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-            .tp-side { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; min-width: 0; }
-            .tp-side .tag { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+            .tp-side { border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; min-width: 0; }
+            .tp-side .tag { font-size: 13px; font-weight: 800; }
             .tp-side.out .tag { color: var(--accent); }
             .tp-side.in .tag { color: var(--green-ink); }
             .tp-side .nm { font-size: 18px; font-weight: 800; color: var(--brand); margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             .tp-side .meta { font-size: 13px; color: var(--muted); }
             .tp-side .big { font-size: 24px; font-weight: 800; color: var(--brand); margin-top: 6px; }
             .tp-side .big span { font-size: 13px; font-weight: 600; color: var(--muted); }
-            .tp-flag { font-size: 12.5px; margin-top: 6px; padding: 4px 8px; border-radius: 8px; background: #fff8e1; color: #7a5600; display: inline-block; }
+            .tp-flag { font-size: 13px; margin-top: 6px; padding: 4px 8px; border-radius: 5px; background: #fff8e1; color: #7a5600; display: inline-block; }
             .tp-weeks { width: 100%; border-collapse: collapse; font-size: 14px; }
-            .tp-weeks th { text-align: left; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 6px; border-bottom: 1px solid var(--border); }
+            .tp-weeks th { text-align: left; font-size: 13px; color: var(--muted); padding: 8px 6px; border-bottom: 1px solid var(--border); }
             .tp-weeks td { padding: 9px 6px; border-bottom: 1px solid #f1ecf3; vertical-align: top; }
             .tp-weeks td.num { font-weight: 700; white-space: nowrap; }
             .tp-weeks td.win { background: #e6fff2; color: var(--green-ink); }
@@ -7923,7 +8021,7 @@ app.index_string = '''
                        flex-direction: column; align-items: center; width: 56px; }
             .mt-lab { font-size: 13px; font-weight: 700; color: var(--muted); line-height: 18px; }
             .mt-tick { width: 3px; height: 18px; border-radius: 2px; background: #b3a9bc; margin: 6px 0; }
-            .mt-pts { font-size: 12.5px; color: var(--muted); }
+            .mt-pts { font-size: 13px; color: var(--muted); }
             .mt-mark.next .mt-lab { color: var(--brand); font-size: 14px; }
             .mt-mark.next .mt-tick { background: var(--brand); }
             .mt-mark.quiet .mt-lab, .mt-mark.quiet .mt-pts { visibility: hidden; }
@@ -7936,40 +8034,40 @@ app.index_string = '''
                       white-space: nowrap; }
             .haul-row { margin: 4px 0 14px; }
             .haul-table td { vertical-align: top; }
-            .haul-names { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+            .haul-names { font-size: 13px; color: var(--muted); font-weight: 500; margin-top: 2px; }
 
             @media (max-width: 700px) { .mr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-            .tp-weeks .fx { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
+            .tp-weeks .fx { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }
             .tp-hint { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
             .dash-table-container td.dash-cell { font-variant-numeric: tabular-nums; }
             .dash-table-container .column-header--hide { display: none !important; }
             .dash-table-container .show-hide { display: inline-block; margin: 0 0 10px; font: 600 13.5px inherit;
-                border: 1px solid #d3ccda; border-radius: 8px; padding: 8px 12px; background: #fff;
+                border: 1px solid #d3ccda; border-radius: 5px; padding: 8px 12px; background: #fff;
                 color: var(--brand); cursor: pointer; }
             .page-intro .filter-bar { margin: 16px 0 0; }
             .page-intro .page-how { margin-top: 10px; }
             .card-h { margin: 0 0 4px; font-size: 1.17em; color: var(--brand); }
             .card-h + .dash-table-container, .card-h + .dash-graph, .card-h + div { margin-top: 12px; }
             .card-p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
-            .filter-bar { background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 16px;
+            .filter-bar { background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 6px;
                           padding: 16px 18px; margin-bottom: 20px; box-shadow: var(--shadow); }
             /* No up/down arrows on number boxes, on any page */
             input[type=number] { -moz-appearance: textfield; appearance: textfield; }
             input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button {
                 -webkit-appearance: none; appearance: none; margin: 0; }
             .f-label { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 6px; color: var(--text, #1c1221); }
-            .f-input { width: 100%; box-sizing: border-box; height: 38px; padding: 0 10px; border-radius: 8px;
+            .f-input { width: 100%; box-sizing: border-box; height: 38px; padding: 0 10px; border-radius: 5px;
                        border: 1px solid #d3ccda; font: inherit; }
-            .pending-note { background: #fff7e0; border: 1px solid #f0d58a; color: #5c4400; border-radius: 10px;
+            .pending-note { background: #fff7e0; border: 1px solid #f0d58a; color: #5c4400; border-radius: 6px;
                             padding: 10px 14px; font-size: 14px; font-weight: 600; margin: 0 0 14px; }
             .pt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
                       padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
             .pt-row .o { color: #c0264f; font-weight: 600; } .pt-row .i { color: var(--green-ink); font-weight: 600; }
-            .pt-del { border: 1px solid var(--border-strong); background: #fff; border-radius: 8px; min-width: 40px;
+            .pt-del { border: 1px solid var(--border-strong); background: #fff; border-radius: 5px; min-width: 40px;
                       min-height: 36px; cursor: pointer; font-size: 16px; color: var(--muted); }
             .pt-msg { font-size: 14px; margin: 10px 0 0; font-weight: 600; }
             .tp-cmp { flex: 0 0 auto; border: 1px solid var(--border-strong); background: #ffffff; color: var(--brand);
-                      border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
+                      border-radius: 5px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
             .tp-cmp:hover { border-color: var(--brand); }
             .tpn-id { display: flex; align-items: center; gap: 8px; }
             .tpn-id .f-input { width: 130px; }
@@ -7980,14 +8078,14 @@ app.index_string = '''
             .tpn-facts b { display: block; font-size: 20px; font-weight: 800; color: var(--brand); }
             .tpn-facts span { font-size: 13px; color: var(--muted); }
             .tpn-line { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid #f1ecf3; font-size: 15px; line-height: 1.5; }
-            .tpn-line .pos { flex: 0 0 38px; color: var(--muted); font-size: 12px; font-weight: 700; padding-top: 2px; }
+            .tpn-line .pos { flex: 0 0 38px; color: var(--muted); font-size: 13px; font-weight: 700; padding-top: 2px; }
             .tpn-line .p { white-space: nowrap; }
             .tpn-line .new { color: var(--green-ink); font-weight: 700; }
             .tpn-made { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
             .tpn-q { font-weight: 700; color: var(--brand); }
             .tpn-made .tp-controls { margin-top: 10px; }
             .tpn-add { min-height: 38px; padding: 0 22px; }
-            .tpn-now { border-radius: 14px; padding: 18px 20px; margin-top: 18px; background: #f7f3f9; }
+            .tpn-now { border-radius: 6px; padding: 18px 20px; margin-top: 18px; background: #f7f3f9; }
             .tpn-now.act { background: #e9fbf2; }
             .tpn-now .k { font-size: 13px; font-weight: 700; color: var(--muted); }
             .tpn-now .t { font-size: 22px; font-weight: 800; color: var(--brand); letter-spacing: -0.01em; margin: 2px 0 4px; }
@@ -8027,18 +8125,18 @@ app.index_string = '''
                 .tp-side .big { font-size: 21px; }
             }
 
-            /* Chip Planner */
+            /* Chip planner */
             .cp-status { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
-            .cp-pill { border-radius: 999px; padding: 6px 12px; font-size: 13.5px; font-weight: 600; }
+            .cp-pill { border-radius: 5px; padding: 6px 12px; font-size: 13.5px; font-weight: 600; }
             .cp-pill.ok { background: #e6fff2; color: var(--green-ink); }
             .cp-pill.used { background: #f1ecf4; color: var(--muted); text-decoration: line-through; }
             .cp-pill.used b { text-decoration: none; }
             .cp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-            .cp-card { border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; min-width: 0; }
+            .cp-card { border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; min-width: 0; }
             .cp-card.done { background: var(--surface-2); opacity: 0.75; }
             .cp-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
             .cp-name { font-size: 16px; font-weight: 800; color: var(--brand); }
-            .cp-badge { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+            .cp-badge { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 5px; white-space: nowrap; }
             .cp-badge.ok { background: #e6fff2; color: var(--green-ink); }
             .cp-badge.used { background: #f1ecf4; color: var(--muted); }
             .cp-call { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
@@ -8050,13 +8148,13 @@ app.index_string = '''
             .cp-set { font-size: 15px; font-weight: 700; margin: 18px 0 2px; padding-top: 14px;
                       border-top: 1px solid var(--border); color: var(--brand); }
             .cp-timeline .cp-split { border-left: 2px solid var(--brand); }
-            .cp-alerts { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 4px 0 8px; }
+            .cp-alerts { border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; margin: 4px 0 8px; }
             .cp-alerts.has { border-color: #f0c36d; background: #fffaf0; }
             .cp-alert-head, .cp-boost-head { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
             .cp-alerts ul, .cp-boost ul { margin: 4px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }
             .cp-alerts li.blank b { color: var(--muted); }
             .cp-alerts li.note { color: var(--muted); list-style: none; margin-left: -18px; margin-top: 4px; }
-            .cp-boost { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #f3fbf6;
+            .cp-boost { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: #f3fbf6;
                         border: 1px solid #cdebd8; }
             .cp-dgw { color: #8a5a00; font-weight: 600; }
             .cp-set.first { margin-top: 4px; padding-top: 0; border-top: none; }
@@ -8087,7 +8185,7 @@ app.index_string = '''
                 }
                 .sec-btn {
                     flex: 1 1 0; min-width: 0; min-height: 0; height: 54px; gap: 3px;
-                    padding: 4px 0; border-radius: 12px; font-size: 11px;
+                    padding: 4px 0; border-radius: 6px; font-size: 13px;
                 }
                 .sec-ico { width: 50px; height: 28px; }
                 .sec-ico::before { width: 20px; height: 20px; }
@@ -8111,7 +8209,7 @@ app.index_string = '''
                     min-width: 100% !important; flex: 1 1 100% !important;
                     padding-left: 0 !important; padding-right: 0 !important; margin-bottom: 10px;
                 }
-                #content-area .sq-pos-card { padding: 16px 14px !important; }
+                #content-area .sq-pos-card { padding: 16px 0 !important; }
                 #content-area .spotlight-card { padding-left: 14px !important; padding-right: 14px !important; }
                 [style*="margin: 0 -10px"] > div { flex: 1 1 45% !important; min-width: 45% !important; }
                 [style*="gap: 20px"] > div { flex: 1 1 100% !important; min-width: 100% !important; }
@@ -8129,7 +8227,7 @@ app.index_string = '''
                 .model-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
                 .model-strip > div:first-child { grid-column: 1 / -1; border-bottom: 1px solid var(--border); }
                 .model-strip > div:nth-child(2) { border-left: 0; }
-                .home-hero { padding: 22px 18px 20px; border-radius: 18px; }
+                .home-hero { padding: 22px 18px 20px; border-radius: 6px; }
                 .home-hero h1 { font-size: 27px; }
                 .home-countdown { text-align: left; }
             }
@@ -8139,12 +8237,12 @@ app.index_string = '''
             ================================================================ */
             @media (max-width: 700px) {
                 .hdr-row { padding: 0 12px; gap: 8px; }
-                .hdr-logo { height: 34px; width: 34px; border-radius: 9px; }
+                .hdr-logo { height: 34px; width: 34px; border-radius: 5px; }
                 .hdr-left { gap: 10px; }
                 .hdr-long { display: none; }
                 .hdr-short { display: inline; }
                 .hdr-title { font-size: 16.5px; }
-                .hdr-sub { font-size: 10px; margin-top: 2px; }
+                .hdr-sub { font-size: 13px; margin-top: 2px; }
                 .hdr-texts {
                     flex-direction: column; align-items: flex-end; gap: 1px; padding: 0;
                     background: none; border: 0; line-height: 1.25;
@@ -8152,7 +8250,7 @@ app.index_string = '''
                 .hdr-dot, .hdr-sep { display: none; }
                 .hdr-gw { font-size: 13px; }
                 .hdr-updated {
-                    font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis;
+                    font-size: 13px; max-width: 150px; overflow: hidden; text-overflow: ellipsis;
                 }
             }
 
@@ -8165,7 +8263,7 @@ app.index_string = '''
                 .dash-header, .dash-spreadsheet-container th { padding: 7px 6px !important; font-size: 10px !important; }
                 .tile { padding: 13px 14px; }
                 .tile-value { font-size: 23px; }
-                .tile-label { font-size: 11px; }
+                .tile-label { font-size: 13px; }
                 .people-grid { grid-template-columns: 1fr; }
                 .vs-num { font-size: 20px; }
                 .vs-side { padding: 7px 8px; }
@@ -8181,7 +8279,247 @@ app.index_string = '''
             @media (max-width: 360px) {
                 .hdr-title { font-size: 15px; }
                 .hdr-updated { max-width: 120px; }
-                .sec-btn { font-size: 10px; }
+                .sec-btn { font-size: 13px; }
+            }
+        
+            /* ================================================================
+               HOUSE STYLE
+               One purple band carries the header, tabs and page title edge to
+               edge; below it the page is white and sections are divided by
+               rules, not boxes. Archivo, condensed and heavy for titles and
+               figures, normal width for everything you read.
+            ================================================================ */
+            :root { --rail-w: 0px; --cond: 78%; --band-2: #4a0b50; }
+            .page-intro > h3:first-child, .home-hero h1, .home-countdown-num, .tile-value, .person-name, .chip-num,
+            .vs-num, .model-pair b, .lab-verdict h2, .tpn-now .t, .wk-item .t, .tpn-facts b, .cp-call, .hdr-title,
+            #content-area h2, .wk-head h3 { font-stretch: var(--cond); letter-spacing: 0 !important; }
+            .tile-value, .chip-num, .vs-num, .dash-cell, .person-stat b { font-variant-numeric: tabular-nums; }
+
+            /* Header: name, sections, next deadline */
+            .hdr-row { padding: 0 28px; }
+            .hdr-logo { height: 36px; width: 36px; border-radius: 5px; }
+            .hdr-title { font-size: 25px; font-weight: 800; line-height: 1; }
+            .hdr-texts { flex-direction: column; align-items: flex-end; gap: 2px; padding: 0; background: none; border: 0; }
+            .hdr-gw { font-size: 15px; font-weight: 700; }
+            .hdr-updated { font-size: 13px; }
+            @media (min-width: 901px) {
+                #sidebar {
+                    position: fixed; top: 0; left: 290px; z-index: 1001; width: auto; height: var(--hdr-h);
+                    flex-direction: row; align-items: stretch; gap: 0; padding: 0; background: none; border: 0; overflow: visible;
+                }
+                .sec-btn {
+                    width: auto; min-height: 0; padding: 0 17px; border-radius: 0; color: rgba(255, 255, 255, 0.72);
+                    font-size: 16px; font-weight: 600; position: relative;
+                }
+                .sec-ico { display: none; }
+                .sec-btn:hover { background: var(--band-2); color: #ffffff; }
+                .sec-btn.active { color: var(--green); font-weight: 700; }
+            }
+            @media (min-width: 901px) and (max-width: 1100px) {
+                .sec-btn { padding: 0 11px; font-size: 15px; }
+                .hdr-title { font-size: 21px; }
+                #sidebar { left: 252px; }
+            }
+            #app-body { height: calc(100vh - var(--hdr-h)); height: calc(100dvh - var(--hdr-h)); }
+            .page-tabs { background: var(--brand); border-bottom: 0; border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 0; }
+            .tab-group, #content-area > div[id^="page-"], #stale-stats-banner { max-width: 1280px; }
+            .tab { color: rgba(255, 255, 255, 0.72); border-radius: 0; padding: 12px 0 10px; margin-right: 26px; font-size: 15px; }
+            .tab:hover { background: none; color: #ffffff; }
+            .tab.active { color: #ffffff; border-bottom-color: var(--green); }
+
+            /* The band: painted out to both edges of the screen */
+            #content-area { padding-top: 0; overflow-x: hidden; }
+            #content-area > div[id^="page-"] > div[style*="padding: 20px 0"] { padding-top: 0 !important; }
+            .page-intro, .home-hero { background: var(--brand); color: #ffffff; box-shadow: 0 0 0 100vmax var(--brand); clip-path: inset(0 -100vmax -1px); }
+            .page-intro { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: baseline;
+                          padding: 20px 0 20px; margin-bottom: 0; color: #ffffff; }
+            .page-intro > * { grid-column: 1 / -1; }
+            .page-intro > h3:first-child { grid-column: 1; grid-row: 1; }
+            .page-intro > .page-how { grid-column: 2; grid-row: 1; margin: 0; }
+            .page-intro > .page-how[open] { grid-column: 1 / -1; grid-row: 3; margin-top: 12px; }
+            #content-area .page-intro > h3:first-child { font-size: clamp(32px, 3.4vw, 42px) !important; font-weight: 800; line-height: 1; color: #ffffff; margin: 0; }
+            .page-intro p, .page-intro li { color: rgba(255, 255, 255, 0.86) !important; font-size: 16px !important; line-height: 1.45; max-width: 110ch; margin: 7px 0 0; }
+            .page-below { padding-top: 20px; } .page-below:not(:has(*)) { display: none; }
+            .page-below > .filter-bar { padding: 0 0 4px; border-bottom: 0; } .page-below .tp-hint { max-width: 80ch; }
+            .sq-sum { padding: 26px 0; gap: 20px 32px; } .sq-cols { display: grid; gap: 0 32px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+            .sq-head { display: grid; gap: 18px 40px; align-items: center; }
+            .sq-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 14px 18px; }
+            @media (min-width: 900px) { .sq-head { grid-template-columns: minmax(180px, 1fr) 2.4fr; } }
+            #cq-status:not(:empty) { padding-top: 22px; }
+            .page-below .ft-key { margin: 0; } .page-below:has(.filter-bar) { padding-bottom: 22px; }
+            .tp-field:has(> .seg) { flex: 0 0 auto; max-width: 100%; }
+            .page-intro strong { color: #ffffff; }
+            .page-intro .lab-how summary { color: #ffffff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.4); text-underline-offset: 4px; font-weight: 600; }
+            .page-intro .lab-how summary::after { content: none; }
+            .page-intro .lab-how p { font-size: 15.5px !important; }
+            .page-intro .filter-bar { background: none; border: 0; padding: 0; margin: 22px 0 0; }
+            .page-intro .f-label { color: #ffffff; }
+            #content-area .page-intro button.tp-go { background-color: var(--green) !important; color: var(--brand) !important; }
+            #content-area .page-intro button.tp-go:hover { background-color: #ffffff !important; filter: none; }
+            .page-intro .tp-hint { overflow-wrap: anywhere; }
+            .page-intro + div, .page-intro + .dash-loading { border-top: 0 !important; }
+
+            .ft-key { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 18px; font-size: 15px; }
+            .ft-key span { display: inline-flex; align-items: center; gap: 8px; } .ft-key i { width: 16px; height: 16px; display: inline-block; }
+
+            #mu-status:not(:empty), #sp-status:not(:empty) { padding-top: 24px; }
+
+            /* Controls */
+            .filter-bar { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 24px 0; margin-bottom: 0; }
+            .f-label { font-size: 14px; }
+            #content-area input[type="number"], #content-area input[type="text"], #content-area input[type="search"],
+            .Select-control { border-radius: 5px !important; }
+            #content-area button[style*="background-color: rgb(55, 0, 60)"] { border-radius: 5px !important; box-shadow: none; }
+            /* One height for everything on a control row, so it lines up */
+            #content-area .f-input, #content-area .tp-field input[type="number"], #content-area .tp-field input[type="search"],
+            #content-area .tp-field input[type="text"], .tp-field .Select-control, .tp-field .Select-input, .seg {
+                height: 42px !important; font-size: 16px !important; }
+            #content-area .tp-field input { padding: 0 12px !important; }
+            .tp-field .Select-placeholder, .tp-field .Select--single > .Select-control .Select-value { line-height: 40px !important; font-size: 16px; }
+            .tp-field .Select-multi-value-wrapper .Select-input, .tp-field .Select--multi .Select-control { height: auto !important; min-height: 42px; }
+            #content-area .tp-field button.tp-go, #content-area .tp-field button[style*="background-color: rgb(55, 0, 60)"], .tpn-add { height: 42px; padding: 0 22px !important; white-space: nowrap; }
+            .seg { background: none; border: 1px solid var(--border-strong); padding: 0; gap: 0; overflow: hidden; }
+            .seg label { border-radius: 0; padding: 0 14px; font-size: 15px; }
+            .seg label + label { border-left: 1px solid var(--border-strong); }
+            .seg label:has(input:checked) { background: var(--brand); color: #ffffff; box-shadow: none; }
+            .tp-cmp { border-color: var(--brand); }
+            .link-btn { font-size: 15px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+            .link-btn:hover { text-decoration-thickness: 2px; }
+
+            /* Sections, headings, tables */
+            #bonus-bar, #consistency-bar, #form-chart, #diff-bar, #cap-bar, #xfer-risers-bar, #xfer-fallers-bar, #xcs-bar,
+            #fdr-team-bar { max-width: 860px; }
+            #content-area h2 { font-size: 32px; line-height: 1.05; }
+            #content-area h3 { font-size: 21px; }
+            .card-p, .lab-card-head p, .tpn-sub, .section-head p { font-size: 15px; }
+            .dash-spreadsheet-container { border: 0; border-radius: 0; }
+            .dash-spreadsheet-container .dash-spreadsheet-inner th { border-bottom: 2px solid var(--brand) !important; }
+            .dash-spreadsheet-container .column-header--sort { color: #a895b0 !important; }
+            .previous-next-container button { border-radius: 5px !important; }
+
+            /* Home: your week on the left, your team on the pitch on the right */
+            .home-hero { border-radius: 0; margin: 0; padding: 30px 0 36px; overflow: visible; }
+            @media (min-width: 1000px) {
+                .home-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); gap: 64px; align-items: center; }
+            }
+            .home-hero h1 { font-size: clamp(46px, 6.4vw, 84px); font-weight: 900; line-height: 0.92; }
+            .home-hero-sub { font-size: 18px; color: #ffffff; margin-top: 12px; }
+            .home-hero-sub b { color: var(--green); font-weight: 700; }
+            .hh-say { font-size: 17px; color: #ffffff; max-width: 46ch; margin: 24px 0 14px; }
+            #home-setup .f-label { color: #ffffff; }
+            .hh-week { margin: 26px 0 0; }
+            .hh-week > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); padding: 13px 0; border-top: 1px solid rgba(255, 255, 255, 0.2); }
+            .hh-week dt { font-size: 15px; color: rgba(255, 255, 255, 0.78); padding-top: 4px; }
+            .hh-week dd { margin: 0; }
+            .hh-t { font-size: 27px; font-weight: 800; font-stretch: var(--cond); line-height: 1.12; }
+            .hh-week p { font-size: 15px; color: rgba(255, 255, 255, 0.84); margin: 4px 0 0; }
+            .pitch-head { font-size: 16px; margin-bottom: 10px; } .pitch-head b { font-weight: 700; }
+            .pitch {
+                background: #4d1054 no-repeat center / 100% 100% url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 560 440' preserveAspectRatio='none' fill='none' stroke='%23733a7a' stroke-width='2'><path d='M12 452V12h536v440M150 12v84h260V12M224 12v32h112V12M232 96a56 40 0 0 0 96 0M192 440a88 72 0 0 1 176 0'/></svg>");
+                display: flex; flex-direction: column; justify-content: space-between; gap: 18px; padding: 26px 14px 24px; min-height: 400px;
+            }
+            .pitch.empty { opacity: 0.6; }
+            .pitch-row { display: flex; justify-content: space-evenly; gap: 6px; }
+            .pl { flex: 0 1 98px; min-width: 0; text-align: center; background: #ffffff; color: var(--brand); padding: 6px 4px 5px; border-radius: 3px; }
+            .pl-n { font-size: 15px; font-weight: 700; font-stretch: 75%; line-height: 1.15; overflow-wrap: anywhere; }
+            .pl-p { font-size: 14px; font-variant-numeric: tabular-nums; }
+            .pl.cap, .pitch-key .cap { background: var(--green); } .pl.new, .pitch-key .new { background: #ffb3cd; }
+            .pitch-key { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; margin-top: 10px; }
+            .pitch-key span { display: inline-flex; align-items: center; gap: 8px; } .pitch-key i { width: 14px; height: 14px; }
+
+            .home-league { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 64px; padding: 44px 0 48px; border-bottom: 1px solid var(--border); align-items: start; }
+            .home-league h2 { font-size: 44px !important; line-height: 1; margin: 0 0 14px; }
+            .home-league p { font-size: 18px; line-height: 1.5; margin: 0 0 16px; max-width: 44ch; }
+            .hl-table { width: 100%; border-collapse: collapse; font-size: 16px; }
+            .hl-table th { font-size: 14px; font-weight: 500; color: var(--muted); text-align: left; padding: 0 10px 8px; border-bottom: 2px solid var(--brand); }
+            .hl-table td { padding: 10px; border-bottom: 1px solid var(--border); }
+            .hl-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+            .hl-table td:first-child { text-align: left; width: 28px; font-weight: 700; }
+            .hl-table .nm { font-weight: 600; } .hl-table .sub { font-size: 14px; color: var(--muted); } .hl-table .tot { font-weight: 700; }
+            .hl-table .you td { background: var(--brand); color: #ffffff; } .hl-table .you .sub { color: rgba(255, 255, 255, 0.75); }
+            .home-actions { gap: 6px 22px; margin-top: 20px; align-items: center; }
+            .home-action { background: none; border: 0; padding: 12px 0; font-size: 16px; font-weight: 600; text-decoration: underline; text-underline-offset: 5px; text-decoration-color: rgba(255, 255, 255, 0.45); }
+            .home-action:hover { background: none; text-decoration-color: #ffffff; }
+            .home-action.primary { padding: 13px 22px; border-radius: 5px; font-weight: 700; text-decoration: none; }
+            .home-action.primary:hover { background: #ffffff; filter: none; }
+
+            .tile-grid { gap: 0; margin: 0; padding: 34px 0; border-bottom: 1px solid var(--border); }
+            .tile { background: none; border: 0; border-left: 1px solid var(--border); border-radius: 0; padding: 0 24px; }
+            .tile:first-child { border-left: 0; padding-left: 0; }
+            .tile-label { font-size: 15px; font-weight: 500; margin-bottom: 4px; }
+            .tile-value { font-size: 44px; line-height: 1; }
+            .tile-sub { font-size: 14px; }
+            .section-head { margin: 44px 0 22px; }
+            .section-head h2 { font-size: 36px !important; }
+            .people-grid { gap: 34px 30px; margin-bottom: 20px; }
+            .person { border: 0; padding: 0; gap: 18px; background: none; align-items: stretch; }
+            .person img.player-photo, .person img { width: 104px !important; height: 124px !important; border-radius: 0; background: #eadff0; object-fit: cover; object-position: top; }
+            .person-body { display: flex; flex-direction: column; justify-content: center; border-top: 2px solid var(--brand); }
+            .person-tag { background: none; padding: 0; margin: 0 0 2px; font-size: 14px; font-weight: 500; color: var(--muted); }
+            .person-name { font-size: 29px; line-height: 1.08; }
+            .person-meta { font-size: 14px; }
+            .person-stat { font-size: 15px; } .person-stat b { font-size: 18px; }
+            .person.linked:hover .person-name { color: var(--accent); }
+            .person-link { font-size: 15px; }
+            .chip-row { gap: 30px; margin-bottom: 44px; }
+            .chip-tile { border: 0; padding: 0; background: none; }
+            .chip-name { font-size: 16px; } .chip-num { font-size: 34px; line-height: 1.1; } .chip-sub { font-size: 14px; }
+            .chip-bar { height: 10px; border-radius: 0; background: #eadff0; }
+            .chip-bar > div { border-radius: 0; background: var(--brand); }
+            .model-strip { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; margin: 0; padding: 28px 0; background: none; }
+            .model-strip > div { padding: 0 24px; } .model-strip > div:first-child { padding-left: 0; }
+            .model-verdict { font-size: 19px; line-height: 1.35; } .model-pair b { font-size: 34px; }
+
+            /* Model lab, plans, This week */
+            .lab-empty { margin-top: 34px; border: 0; background: var(--surface-2); padding: 44px 24px; }
+            .lab-empty-title { font-size: 34px; font-stretch: var(--cond); line-height: 1.05; }
+            .filter-bar .tp-controls + .tp-controls, .tp-controls + .tp-controls { margin-top: 18px; }
+            .lab-verdict { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 34px 0 28px; margin: 0; }
+            .lab-verdict h2 { font-size: 44px !important; line-height: 1; margin: 4px 0 10px; }
+            .lab-verdict-text { font-size: 17px; }
+            .vs-side { padding: 10px 12px; } .vs-num { font-size: 32px; line-height: 1.1; }
+            .wk-item { gap: 0; padding: 22px 0; } .wk-item .n { display: none; }
+            .wk-item .b { display: grid; grid-template-columns: 190px minmax(0, 1fr); column-gap: 24px; }
+            .wk-item .b > * { grid-column: 2; } .wk-item .b > .k { grid-column: 1; grid-row: 1; }
+            .wk-item .k { font-size: 16px; font-weight: 600; padding-top: 5px; }
+            .wk-item .t, .tpn-now .t { font-size: 32px; line-height: 1.08; }
+            .wk-item p, .tpn-now p { font-size: 16px; max-width: 70ch; }
+            .wk-head h3 { font-size: 36px !important; }
+            .tpn-facts b { font-size: 34px; line-height: 1.05; } .tpn-facts span { font-size: 14px; }
+            .cp-call { font-size: 30px; }
+            #app-footer { font-size: 13px; }
+
+            @media (max-width: 900px) {
+                #sidebar { background: #ffffff; -webkit-backdrop-filter: none; backdrop-filter: none; padding-top: 0; border-top: 1px solid var(--border-strong); }
+                .sec-btn { border-radius: 0; border-top: 3px solid transparent; font-size: 12px; height: 56px; }
+                .sec-btn.active { border-top-color: var(--accent); color: var(--brand); }
+                .sec-btn.active .sec-ico { background: none; }
+                .sec-ico { height: 24px; }
+                #content-area { padding-top: 0; padding-left: 16px; padding-right: 16px; }
+                .page-tabs { padding: 0 16px; } .tab { margin-right: 22px; padding: 12px 0 9px; }
+                .page-intro { padding: 14px 0 15px; } .page-intro p, .page-intro li { font-size: 15px !important; }
+                .home-hero { padding: 22px 0 26px; } .hh-right { margin-top: 26px; }
+                .hh-week > div { grid-template-columns: 78px minmax(0, 1fr); } .hh-t { font-size: 24px; }
+                .pitch { min-height: 350px; padding: 20px 6px; } .pl-n { font-size: 14px; } .pl { padding: 5px 2px 4px; }
+                .home-league { grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 30px 0 34px; }
+                .home-league h2 { font-size: 34px !important; } .home-league p { font-size: 17px; }
+                .hl-table td, .hl-table th { padding-left: 6px; padding-right: 6px; } .hl-table .wk { display: none; }
+                .home-actions { margin-top: 24px; gap: 4px 22px; } .home-action.primary { flex: 1 1 100%; }
+                .tile-grid { grid-template-columns: 1fr 1fr; padding: 24px 0 8px; row-gap: 20px; }
+                .tile, .tile:first-child { padding: 0 14px 0 0; border-left: 0; margin-bottom: 14px; }
+                .tile-value { font-size: 36px; }
+                .section-head { margin: 32px 0 18px; } .section-head h2 { font-size: 30px !important; }
+                .people-grid { gap: 22px; } .chip-row { gap: 24px 18px; }
+                .person img.player-photo, .person img { width: 88px !important; height: 104px !important; }
+                .model-strip > div { padding: 0 10px 0 0; border-left: 0; } .model-strip > div:first-child { padding-bottom: 0; margin-bottom: 14px; border-bottom: 0; }
+                .model-pair b { font-size: 27px; } .lab-verdict h2 { font-size: 34px !important; }
+                .wk-item .b { display: block; } .wk-item .t, .tpn-now .t { font-size: 28px; }
+                #content-area h3 { font-size: 20px !important; } #content-area .page-intro > h3:first-child { font-size: 30px !important; }
+            }
+            @media (max-width: 700px) {
+                .hdr-row { padding: 0 16px; } .hdr-logo { height: 32px; width: 32px; } .hdr-title { font-size: 22px; }
+                .hdr-gw { font-size: 14px; } .hdr-updated { font-size: 12px; max-width: none; }
+                .people-grid { grid-template-columns: 1fr; }
             }
         </style>
     </head>
@@ -8279,8 +8617,6 @@ def build_stat_card(title, value, subtitle=None, color=COLORS['primary'], image_
             'fontSize': '14px',
             'marginBottom': '8px',
             'fontWeight': '500',
-            'textTransform': 'uppercase',
-            'letterSpacing': '0.5px'
         }),
         html.H2(value, style={
             'color': color,
@@ -8777,33 +9113,39 @@ MID_THR = SEASON['thresholds'].get('MID', 12)
 # short; each page's own heading carries its full name. A desktop rail and a
 # phone bottom bar both switch section; the tabs switch page within it.
 NAV_SECTIONS = [
-    ('home', 'Home', [('home', 'Overview'), ('deadline', 'This Week'), ('my-rank', 'My Rank'),
-                      ('model-lab', 'Model Lab')]),
-    ('team', 'My Team', [('my-squad', 'My Squad'), ('transfer-planner', 'Transfer Planner'),
-                         ('chip-planner', 'Chip Planner'), ('squad-builder', 'Squad Builder'),
-                         ('rivals', 'Mini-League Rivals')]),
+    ('home', 'Home', [('home', 'Overview'), ('deadline', 'This week'), ('my-rank', 'My rank'),
+                      ('model-lab', 'Model lab')]),
+    ('team', 'My team', [('my-squad', 'My squad'), ('transfer-planner', 'Transfer planner'),
+                         ('chip-planner', 'Chip planner'), ('squad-builder', 'Squad builder'),
+                         ('rivals', 'Mini-league rivals')]),
     ('players', 'Players', [('projections', 'Projections'), ('captain', 'Captaincy'), ('differentials', 'Differentials'),
-                            ('value', 'Value'), ('form', 'Form'), ('transfers', 'Transfer Trends')]),
+                            ('value', 'Value'), ('form', 'Form'), ('transfers', 'Transfer trends')]),
     ('fixtures', 'Fixtures', [('fixture-ticker', 'Ticker'), ('fixture-outlook', 'Outlook'),
                               ('fixtures', 'Difficulty'), ('matchups', 'Matchups')]),
-    ('stats', 'Stats', [('xg', 'xG & xA'), ('underlying', 'Underlying'),
-                        ('chance-quality', 'Chance Quality'), ('shot-profiles', 'Shot Profiles'),
-                        ('cs', 'Clean Sheets'), ('xcs', 'Expected CS'), ('defcon-bonus', 'DEFCON Bonus'),
-                        ('bonus-consistency', 'DEFCON Consistency'), ('defcon', 'DEFCONs')]),
+    ('stats', 'Stats', [('xg', 'xG and xA'), ('underlying', 'Underlying'),
+                        ('chance-quality', 'Chance quality'), ('shot-profiles', 'Shot profiles'),
+                        ('cs', 'Clean sheets'), ('xcs', 'Expected clean sheets'), ('defcon-bonus', 'Defcon bonus'),
+                        ('bonus-consistency', 'Defcon consistency'), ('defcon', 'Defcons')]),
 ]
 SECTION_PAGES = {sec: [p for p, _ in pages] for sec, _, pages in NAV_SECTIONS}
 PAGE_SECTION = {p: sec for sec, pages in SECTION_PAGES.items() for p in pages}
 
 
+def _home_jump(label, page, cls='link-btn'):
+    """A button that opens another page. Each page may appear only once on
+    Home: the jump buttons are keyed by page, so a repeat would clash."""
+    return html.Button(label, id={'type': 'home-jump', 'page': page}, n_clicks=0, className=cls)
+
+
 def _page_heading(title, desc, how=None, extra=None, how_title="How it works"):
     """Title and one-line description at the top of a page (styled as .page-intro).
-    Longer explanation folds away under `how`; `extra` (controls, legends) sits below."""
+    Longer explanation folds away under `how`; `extra` (controls, legends) sits below
+    the purple band."""
     kids = [html.H3(title), html.P(desc)]
     if how:
         kids.append(html.Details([html.Summary(how_title), *how], className='lab-how page-how'))
-    if extra:
-        kids += list(extra)
-    return html.Div(kids, className='page-intro')
+    intro = html.Div(kids, className='page-intro')
+    return html.Div([intro, html.Div(list(extra), className='page-below')]) if extra else intro
 
 
 def _field(label, control, cls='tp-field'):
@@ -8902,17 +9244,14 @@ app.layout = html.Div([
                 html.Img(src="/assets/premier_league_logo.png", className='hdr-logo', alt=''),
                 html.Div([
                     html.Div([
-                        html.Span(f"Fantasy Premier League {SEASON['label']}", className='hdr-long'),
+                        html.Span("FPL Analytics Hub", className='hdr-long'),
                         html.Span(f"FPL {SEASON['label']}", className='hdr-short'),
                     ], className='hdr-title'),
-                    html.Div("Analytics Hub", className='hdr-sub'),
                 ], className='hdr-name'),
             ], className='hdr-left'),
             html.Div([
                 html.Div([
-                    html.Span(className='hdr-dot'),
                     html.Span(id='gw-status-text', className='hdr-gw'),
-                    html.Span("\u00b7", className='hdr-sep'),
                     html.Span(id='last-updated-text', className='hdr-updated'),
                 ], className='hdr-texts'),
                 # Home-screen app only (no Safari reload button there); CSS shows it
@@ -8921,7 +9260,6 @@ app.layout = html.Div([
             ], className='hdr-status'),
         ], className='hdr-row'),
     ], className='hdr'),
-    html.Div(className='fpl-stripe'),
 
     # Body: section rail (bottom bar on phones) + content
     html.Div([
@@ -8946,7 +9284,7 @@ app.layout = html.Div([
             # =================================================================
             html.Div(id='page-shot-profiles', style={'display': 'none'}, children=[
                 html.Div([
-                    _page_heading('Team shot profiles',
+                    _page_heading('Shot profiles',
                         "Where each team makes its chances and where it gives them away, from every non-penalty shot.",
                         how=[
                         html.P([
@@ -9039,7 +9377,7 @@ app.layout = html.Div([
                         ], style={**CARD_STYLE, 'flex': '1 1 340px', 'minWidth': '300px'}),
                     ], style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '20px'}),
                     html.Div([
-                        html.H4("All Teams", className='card-h'),
+                        html.H4("All teams", className='card-h'),
                         html.P("Raw per-match figures (not shrunk). Conceded-side splits are from the defending "
                                "team's point of view and cover open play only.", className='card-p'),
                         _table(
@@ -9070,7 +9408,7 @@ app.layout = html.Div([
 
             html.Div(id='page-matchups', style={'display': 'none'}, children=[
                 html.Div([
-                    _page_heading('Matchup finder',
+                    _page_heading('Matchups',
                         "Fixtures where one side's way of attacking suits the other side's weak spots.",
                         how=[
                         html.P([
@@ -9095,7 +9433,7 @@ html.Div(id='mu-validation'),
                                            options=[{'label': str(i), 'value': i} for i in range(1, 7)]),
                         ], className='tp-field tp-auto'),
                         html.Div([
-                            html.Label("Position (target lists)", className='f-label'),
+                            html.Label("Position", className='f-label'),
                             dcc.Dropdown(id='mu-position', options=[{'label': 'All', 'value': 'All'}] +
                                          [{'label': p, 'value': p} for p in ['DEF', 'MID', 'FWD']],
                                          value='All', clearable=False),
@@ -9105,21 +9443,17 @@ html.Div(id='mu-validation'),
                             dcc.Input(id='mu-minutes', type='number', value=DEF_MINS_LO, min=0, step=50,
                                       className='f-input'),
                         ], className='tp-field tp-narrow'),
-                    ], style={**CARD_STYLE, 'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'}),
+                    ], className='filter-bar tp-controls'),
                     html.Div([
-                        html.H3("Style Fit by Fixture", style={'color': COLORS['primary'], 'marginBottom': '4px'}),
-                        html.P("Green = the attacking team's style suits this opponent; red = it plays into the "
-                               "opponent's strengths. Tags: Set pcs, Crosses, Central, Left/Right = attacking "
-                               "down their own left/right. Hover for the numbers.",
+                        html.H3("Style fit by fixture", style={'color': COLORS['primary'], 'marginBottom': '4px'}),
+                        html.P("Green suits the attack, pink suits the defence. The tag is the biggest single edge. Tap a cell for the numbers.",
                                style={'color': COLORS['text_light'], 'fontSize': '13px'}),
                         html.Div(dcc.Graph(id='mu-heatmap', config={'displayModeBar': False}),
                                  className='chart-scroll'),
                     ], style=CARD_STYLE),
                     html.Div([
-                        html.H4("Set-Piece Targets", className='card-h'),
-                        html.P("Players who get on the end of (or deliver) set-piece chances, facing defences that "
-                               "concede them. Opponent index: 1.0 = league-average set-piece defence, 1.4 = concedes "
-                               "40% more. Horizon SP xGI = their set-piece threat per 90 x the opponent indices.", className='card-p'),
+                        html.H4("Set-piece targets", className='card-h'),
+                        html.P("Players involved in set pieces, facing defences that concede from them. An opponent index of 1.4 means 40% more than average.", className='card-p'),
                         _table(
                             id='mu-sp-table', data=[],
                             columns=[
@@ -9141,10 +9475,8 @@ html.Div(id='mu-validation'),
                         ),
                     ], style=CARD_STYLE),
                     html.Div([
-                        html.H4("Flank Targets", className='card-h'),
-                        html.P("Wide players and attacking full-backs whose side of the pitch lines up with where "
-                               "their opponents leak chances. Flank edge = how much their output should rise (or "
-                               "fall) over the horizon, weighted by how much of their shooting comes down that side.", className='card-p'),
+                        html.H4("Flank targets", className='card-h'),
+                        html.P("Wide players whose side of the pitch is where their opponents leak chances.", className='card-p'),
                         _table(
                             id='mu-flank-table', data=[],
                             columns=[
@@ -9208,16 +9540,15 @@ html.Div(id='mu-validation'),
                             dcc.Input(id='cq-minutes', type='number', value=DEF_MINS_LO, min=0, step=50,
                                       className='f-input'),
                         ], className='tp-field tp-narrow'),
-                    ], style={**CARD_STYLE, 'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'}),
+                    ], style={**CARD_STYLE, 'display': 'flex', 'flexWrap': 'wrap', 'gap': '14px 18px', 'alignItems': 'flex-end'}),
                     html.Div([
-                        html.H3("Quality vs Volume", style={'color': COLORS['primary'], 'marginBottom': '4px'}),
-                        html.P("Top right = shoots often AND from good positions. Bottom right = volume shooter "
-                               "from positions that produce low quality chances. Top left = few but excellent chances. Bubble size = npxG per 90.",
+                        html.H3("Quality against volume", style={'color': COLORS['primary'], 'marginBottom': '4px'}),
+                        html.P("Top right shoot often and from good positions. Bottom right shoot often from poor ones. Bigger dots have more xG.",
                                style={'color': COLORS['text_light'], 'fontSize': '13px'}),
                         dcc.Graph(id='cq-scatter', config={'displayModeBar': False}),
                     ], style=CARD_STYLE),
                     html.Div([
-                        html.H4("Player Chance Profiles", className='card-h'),
+                        html.H4("Every player", className='card-h'),
                         _table(
                             id='cq-table', data=[],
                             columns=[
@@ -9251,16 +9582,41 @@ html.Div(id='mu-validation'),
 
             # HOME PAGE
             html.Div(id='page-home', style={'display': 'block'}, children=[
+                html.Div([
+                    html.Div([
+                        html.Div(id='home-title'),
+                        html.Div(id='home-week'),
+                        html.Div([
+                            html.P("Add your team and mini-league to see your transfer, captain and league "
+                                   "position here every week.", className='hh-say'),
+                            html.Div([
+                                _field('FPL team ID', dcc.Input(id='home-team-id', type='number', debounce=True,
+                                                                inputMode='numeric', placeholder='e.g. 1234567',
+                                                                className='f-input'), cls='tp-field tp-id'),
+                                _field('Mini-league ID', dcc.Input(id='home-league-id', type='number', debounce=True,
+                                                                   inputMode='numeric', placeholder='e.g. 123456',
+                                                                   className='f-input'), cls='tp-field tp-id'),
+                            ], className='tp-controls'),
+                        ], id='home-setup', style={'display': 'none'}),
+                        html.Div([
+                            _home_jump("Full instructions", 'deadline', 'home-action primary'),
+                            _home_jump("Plan transfers", 'transfer-planner', 'home-action'),
+                            _home_jump("My squad", 'my-squad', 'home-action'),
+                            _home_jump("Find differentials", 'differentials', 'home-action'),
+                        ], className='home-actions'),
+                    ], className='hh-left'),
+                    html.Div(id='home-pitch', className='hh-right'),
+                ], className='home-hero'),
+                html.Div(id='home-league'),
+                dcc.Interval(id='home-poll', interval=2500, disabled=True),
                 html.Div(id='home-content'),
             ]),
 
             # MY RANK PAGE
             html.Div(id='page-my-rank', style={'display': 'none'}, children=[
                 _page_heading(
-                    "My Rank",
-                    "Where you stand in the overall standings, read from FPL using your team ID: your rank "
-                    "over the season, the points behind the round-number ranks above you, and the managers "
-                    "around you."),
+                    "My rank",
+                    "Your overall rank, the next milestones above you and the managers around you."),
                 html.Div([
                     html.Div([
                         html.Div([
@@ -9269,7 +9625,7 @@ html.Div(id='mu-validation'),
                                       inputMode='numeric', className='f-input'),
                         ], className='tp-field tp-id'),
                         html.Div([
-                            html.Label("Compare with a rank (optional)",
+                            html.Label("Compare with a rank",
                                        className='f-label'),
                             dcc.Input(id='mr-target', type='number', placeholder='e.g. 100000', min=1, step=1,
                                       debounce=True, inputMode='numeric', className='f-input'),
@@ -9291,7 +9647,7 @@ html.Div(id='mu-validation'),
             # DEFCON BONUS PAGE
             html.Div(id='page-defcon-bonus', style={'display': 'none'}, children=[
                 html.Div([
-                    _page_heading('Defensive contribution bonus',
+                    _page_heading('Defcon bonus',
                         f"Defenders earn 2 bonus points for {DEF_THR}+ defensive contributions in a match; midfielders and forwards for {MID_THR}+.",
                     ),
 
@@ -9328,17 +9684,16 @@ html.Div(id='mu-validation'),
                     ], className='filter-bar'),
 
                     html.Div([
-                        html.H3("Defcon Per 90 vs Bonus Threshold",
+                        html.H3("Defcons per 90, by price",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P(
-                            f"Purple line = DEF threshold ({DEF_THR}). Pink line = MID/FWD threshold ({MID_THR}). "
-                            "Players above consistently earn defcon bonuses.",
+                            "Above their line, a player earns the bonus in an average match.",
                             style={'color': COLORS['text_light']}),
                         dcc.Graph(id='bonus-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Distance from Bonus Threshold",
+                        html.H3("Furthest above the threshold",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P(
                             f"How far above or below their position threshold (DEF: {DEF_THR}, MID/FWD: {MID_THR}) each player averages.",
@@ -9347,7 +9702,7 @@ html.Div(id='mu-validation'),
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Defcon Bonus Rankings", className='card-h'),
+                        html.H4("Every player", className='card-h'),
                         _table(
                             id='bonus-table',
                             data=[],
@@ -9360,9 +9715,9 @@ html.Div(id='mu-validation'),
                                 {'name': 'Defcon', 'id': 'defcon', 'type': 'numeric'},
                                 {'name': 'Defcon/90', 'id': 'defcon_per_90', 'type': 'numeric',
                                  'format': {'specifier': '.2f'}},
-                                {'name': 'vs Bonus', 'id': 'defcon_vs_bonus', 'type': 'numeric',
+                                {'name': 'v bonus', 'id': 'defcon_vs_bonus', 'type': 'numeric',
                                  'format': {'specifier': '+.2f'}},
-                                {'name': '% Target', 'id': 'bonus_rate', 'type': 'numeric',
+                                {'name': '% of target', 'id': 'bonus_rate', 'type': 'numeric',
                                  'format': {'specifier': '.0f'}},
                                 {'name': 'Own%', 'id': 'ownership', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                             ],
@@ -9388,7 +9743,7 @@ html.Div(id='mu-validation'),
             html.Div(id='page-bonus-consistency', style={'display': 'none'}, children=[
                 html.Div([
                     # Explanation Card
-                    _page_heading('Defcon bonus consistency',
+                    _page_heading('Defcon consistency',
                         "How often each player actually hits the defcon threshold in a match (games of 60+ minutes only).",
                         how=[
                         html.P([
@@ -9440,29 +9795,26 @@ html.Div(id='mu-validation'),
 
                     # Chart - Hit Rate Distribution
                     html.Div([
-                        html.H3("Bonus Hit Rate by Player", className='card-h'),
+                        html.H3("Most reliable for the bonus", className='card-h'),
                         html.P(
-                            f"Percentage of APPEARANCES where the player hit their bonus threshold "
+                            f"How often, in % of appearances, the player hit their bonus threshold "
                             f"(DEF: {DEF_THR}+, MID/FWD: {MID_THR}+).", className='card-p'),
                         dcc.Graph(id='consistency-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     # Scatter - Hit Rate vs Avg Defcon
                     html.Div([
-                        html.H3("Consistency vs Average Output",
+                        html.H3("Reliability against average output",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P(
-                            "Compare hit rate (consistency) against average defcon per appearance. Top right = "
-                            "high output AND consistent. Defensive contribution points carry no 60-minute "
-                            "requirement, so every appearance counts \u2014 the '60+ mins' column shows how "
-                            "many were full games.",
+                            "Top right is the best place to be: high output, and often enough to rely on.",
                             style={'color': COLORS['text_light']}),
                         dcc.Graph(id='consistency-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     # Table
                     html.Div([
-                        html.H4("Bonus Consistency Rankings",
+                        html.H4("Every player",
                                 style={'color': COLORS['primary'], 'marginBottom': '16px'}),
                         _table(
                             id='consistency-table',
@@ -9475,10 +9827,10 @@ html.Div(id='mu-validation'),
                                 {'name': 'Mins', 'id': 'minutes', 'type': 'numeric', 'format': {'specifier': ','}},
                                 {'name': 'Apps', 'id': 'qualifying_games', 'type': 'numeric'},
                                 {'name': '60+ mins', 'id': 'starts_60', 'type': 'numeric'},
-                                {'name': 'Bonus Games', 'id': 'bonus_games', 'type': 'numeric'},
-                                {'name': 'Hit Rate %', 'id': 'hit_rate', 'type': 'numeric',
+                                {'name': 'Bonus games', 'id': 'bonus_games', 'type': 'numeric'},
+                                {'name': 'Hit rate %', 'id': 'hit_rate', 'type': 'numeric',
                                  'format': {'specifier': '.1f'}},
-                                {'name': 'Avg Defcon', 'id': 'avg_defcon_qualifying', 'type': 'numeric',
+                                {'name': 'Avg defcon', 'id': 'avg_defcon_qualifying', 'type': 'numeric',
                                  'format': {'specifier': '.1f'}},
                                 {'name': 'Max', 'id': 'max_defcon_game', 'type': 'numeric'},
                                 {'name': 'Min', 'id': 'min_defcon_game', 'type': 'numeric'},
@@ -9506,8 +9858,8 @@ html.Div(id='mu-validation'),
             # DEFENSIVE CONTRIBUTIONS TAB
             # DEFCONS PAGE
             html.Div(id='page-defcon', style={'display': 'none'}, children=[
-                _page_heading('Defensive Contributions',
-                              'Tackles, interceptions, clearances, blocks and recoveries per player, against what their minutes and position would predict.'),
+                _page_heading('Defcons',
+                              'Tackles, blocks, clearances and recoveries, against what you would expect.'),
                 html.Div([
                     html.Div([
                         html.Div([
@@ -9542,7 +9894,7 @@ html.Div(id='mu-validation'),
                     ], className='filter-bar'),
 
                     html.Div([
-                        html.H3("Actual vs Expected Defensive Contributions",
+                        html.H3("Actual against expected",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P("Players above the diagonal are outperforming expectations.",
                                style={'color': COLORS['text_light']}),
@@ -9550,7 +9902,7 @@ html.Div(id='mu-validation'),
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Top Defensive Contributors",
+                        html.H4("Every player",
                                 style={'color': COLORS['primary'], 'marginBottom': '16px'}),
                         _table(
                             id='defcon-table',
@@ -9590,8 +9942,8 @@ html.Div(id='mu-validation'),
             # XG TAB
             # XG PAGE
             html.Div(id='page-xg', style={'display': 'none'}, children=[
-                _page_heading('Expected Goals & Assists',
-                              'Who keeps getting into scoring positions. Goals and assists are noisy; xG and xA show the chances behind them, so a player beating or trailing his numbers stands out.'),
+                _page_heading('xG and xA',
+                              'Who keeps getting into scoring positions, and who is due a goal.'),
                 html.Div([
                     html.Div([
                         html.Div([
@@ -9626,15 +9978,15 @@ html.Div(id='mu-validation'),
                     ], className='filter-bar'),
 
                     html.Div([
-                        html.H3("Goals Scored vs Expected Goals",
+                        html.H3("Goals against expected goals",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("See who is outperforming and underperforming their expected goals.",
+                        html.P("Above the line: scoring more than their chances deserve. Below it: goals may be coming.",
                                style={'color': COLORS['text_light']}),
                         dcc.Graph(id='xg-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("xG Differentials", className='card-h'),
+                        html.H4("Every player", className='card-h'),
                         _table(
                             id='xg-table',
                             data=[],
@@ -9646,11 +9998,11 @@ html.Div(id='mu-validation'),
                                 {'name': 'Goals', 'id': 'goals_scored', 'type': 'numeric'},
                                 {'name': 'xG', 'id': 'expected_goals', 'type': 'numeric',
                                  'format': {'specifier': '.2f'}},
-                                {'name': 'xG Diff', 'id': 'xg_diff', 'type': 'numeric', 'format': {'specifier': '.2f'}},
+                                {'name': 'xG diff', 'id': 'xg_diff', 'type': 'numeric', 'format': {'specifier': '.2f'}},
                                 {'name': 'Assists', 'id': 'assists', 'type': 'numeric'},
                                 {'name': 'xA', 'id': 'expected_assists', 'type': 'numeric',
                                  'format': {'specifier': '.2f'}},
-                                {'name': 'xA Diff', 'id': 'xa_diff', 'type': 'numeric', 'format': {'specifier': '.2f'}},
+                                {'name': 'xA diff', 'id': 'xa_diff', 'type': 'numeric', 'format': {'specifier': '.2f'}},
                                 {'name': 'Own%', 'id': 'ownership', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                             ],
                             sort_action='native',
@@ -9663,7 +10015,7 @@ html.Div(id='mu-validation'),
                                 {'if': {'filter_query': '{xg_diff} < -1', 'column_id': 'xg_diff'},
                                  'backgroundColor': "#FFEBEE"},
                                 {'if': {'filter_query': '{xg_diff} >= -1 && {xg_diff} <= 1', 'column_id': 'xg_diff'},
-                                 'backgroundColor': '#FFB938'},
+                                 'backgroundColor': 'transparent'},
                                 {'if': {'filter_query': '{xg_diff} > 1', 'column_id': 'xg_diff'},
                                  'backgroundColor': '#e6fff2'}
                             ]
@@ -9675,7 +10027,7 @@ html.Div(id='mu-validation'),
             # UNDERLYING NUMBERS TAB
             # UNDERLYING NUMBERS PAGE
             html.Div(id='page-underlying', style={'display': 'none'}, children=[
-                _page_heading("Underlying numbers",
+                _page_heading("Underlying",
                               "Chance quality per 90 minutes: a steadier guide to future points than goals and assists so far."),
                 _filter_bar(
                     _field("Position", dcc.Dropdown(id='under-position', options=[{'label': 'All', 'value': 'All'}] +
@@ -9683,7 +10035,7 @@ html.Div(id='mu-validation'),
                     _field("Team", dcc.Dropdown(id='under-team', options=[{'label': 'All', 'value': 'All'}] +
                            [{'label': t, 'value': t} for t in sorted(df['team_name'].unique())], value='All', clearable=False)),
                     _field("Max price (£m)", _price_box('under-price')),
-                    _field("Min minutes", dcc.Input(id='under-minutes', type='number', value=DEF_MINS_HI, min=0, step=10,
+                    _field("Min. minutes", dcc.Input(id='under-minutes', type='number', value=DEF_MINS_HI, min=0, step=10,
                                                     debounce=True, inputMode='numeric', className='f-input'), 'tp-field tp-narrow'),
                 ),
                 _card("Goal involvements: actual v expected", "Per 90 minutes. Below the line: scoring less than their chances suggest.",
@@ -9736,7 +10088,7 @@ html.Div(id='mu-validation'),
                     _field("Team", dcc.Dropdown(id='value-team', options=[{'label': 'All', 'value': 'All'}] +
                            [{'label': t, 'value': t} for t in sorted(df['team_name'].unique())], value='All', clearable=False)),
                     _field("Max price (£m)", _price_box('value-price')),
-                    _field("Min minutes", dcc.Input(id='value-minutes', type='number', value=DEF_MINS_LO, min=0, step=10,
+                    _field("Min. minutes", dcc.Input(id='value-minutes', type='number', value=DEF_MINS_LO, min=0, step=10,
                                                     debounce=True, inputMode='numeric', className='f-input'), 'tp-field tp-narrow'),
                 ),
                 _card("Points v price", "Points so far against price: the higher a dot sits for its price, the better the value.", dcc.Graph(id='value-scatter', config={'displayModeBar': False})),
@@ -9760,8 +10112,8 @@ html.Div(id='mu-validation'),
             # FORM TAB
             # FORM PAGE
             html.Div(id='page-form', style={'display': 'none'}, children=[
-                _page_heading('Form Tracker',
-                              'Who is scoring above or below their season average right now, and the in-form players few managers own.'),
+                _page_heading('Form',
+                              'Who is scoring above or below their season average right now.'),
                 html.Div([
                     html.Div([
                         html.Div([
@@ -9796,13 +10148,13 @@ html.Div(id='mu-validation'),
                     ], className='filter-bar'),
 
                     html.Div([
-                        html.H3("Form vs Season Average", className='card-h'),
-                        html.P("Players trending up or down from their season average.", className='card-p'),
+                        html.H3("Furthest above their average", className='card-h'),
+                        html.P("Points a game lately, minus their season average.", className='card-p'),
                         dcc.Graph(id='form-chart', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Form Differentials", className='card-h'),
+                        html.H4("Every player", className='card-h'),
                         _table(
                             id='form-table',
                             data=[],
@@ -9813,7 +10165,7 @@ html.Div(id='mu-validation'),
                                 {'name': 'Price', 'id': 'price', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                                 {'name': 'Form', 'id': 'form', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                                 {'name': 'Season PPG', 'id': 'ppg', 'type': 'numeric', 'format': {'specifier': '.2f'}},
-                                {'name': 'Form Diff', 'id': 'form_vs_season', 'type': 'numeric',
+                                {'name': 'Form diff', 'id': 'form_vs_season', 'type': 'numeric',
                                  'format': {'specifier': '.2f'}},
                                 {'name': 'True xGI/90', 'id': 'adj_xgi90', 'type': 'numeric',
                                  'format': {'specifier': '.2f'}},
@@ -9841,8 +10193,8 @@ html.Div(id='mu-validation'),
             # CLEAN SHEETS TAB
             # CLEAN SHEETS PAGE
             html.Div(id='page-cs', style={'display': 'none'}, children=[
-                _page_heading('Clean Sheets',
-                              'Which defences keep clean sheets and how many goals they concede, per 90 minutes.'),
+                _page_heading('Clean sheets',
+                              'Which defences keep clean sheets, and how many they concede per 90.'),
                 html.Div([
                     html.Div([
                         html.Div([
@@ -9876,16 +10228,15 @@ html.Div(id='mu-validation'),
                     ], className='filter-bar'),
 
                     html.Div([
-                        html.H3("Clean Sheets vs Goals Conceded",
+                        html.H3("Clean sheets against goals conceded",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("Best assets appear in the top left quadrant (high CS, low GC).",
+                        html.P("The best defences sit top left: plenty of clean sheets, few goals conceded.",
                                style={'color': COLORS['text_light']}),
-                        html.P("cs = Clean sheet, gc = Goals conceded", style={'color': COLORS['text_light']}),
                         dcc.Graph(id='cs-chart', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Defensive Asset Rankings", className='card-h'),
+                        html.H4("Every player", className='card-h'),
                         _table(
                             id='cs-table',
                             data=[],
@@ -9944,9 +10295,7 @@ html.Div(id='mu-validation'),
                                 html.Label("Gameweeks to show",
                                            className='f-label'),
                                 dcc.Input(id='fo-gws', type='number', value=6, min=1, max=38, step=1,
-                                          debounce=True,
-                                          style={'width': '100%', 'padding': '9px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'}),
+                                          debounce=True, className='f-input'),
                                 html.Div("Type any number from 1 to 38",
                                          style={'color': COLORS['text_light'], 'fontSize': '12px',
                                                 'marginTop': '4px'}),
@@ -9978,8 +10327,8 @@ html.Div(id='mu-validation'),
                                                       {'label': ' Worst run first', 'value': 'total_asc'},
                                                       {'label': ' Team name', 'value': 'name'}]),
                             ], className='tp-field'),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-start'})
-                    ], style=CARD_STYLE),
+                        ], className='tp-controls', style={'alignItems': 'flex-start'})
+                    ], className='filter-bar'),
 
                     html.Div([
                         dcc.Loading(
@@ -9987,8 +10336,7 @@ html.Div(id='mu-validation'),
                                 dcc.Graph(id='fo-heatmap', config={'displayModeBar': False}),
                                 className='chart-scroll'),
                             type='circle', color=COLORS['primary']),
-                        html.P("Tap any cell to see why it rates where it does. If needed, swipe "
-                               "sideways to see the rest of the window.",
+                        html.P("Tap any cell to see why it rates where it does.",
                                style={'color': COLORS['text_light'], 'fontSize': '12px',
                                       'margin': '6px 0 0 0'}),
                         dcc.Store(id='fo-why-store'),
@@ -9996,10 +10344,8 @@ html.Div(id='mu-validation'),
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Run Summary", className='card-h'),
-                        html.P("Worst GW is the single weakest fixture in the window. A run of "
-                               "2,2,2,5,2 and one of 3,3,3,3,3 average produce a similar average yet plan "
-                               "differently.", className='card-p'),
+                        html.H4("Every team's run", className='card-h'),
+                        html.P("Worst GW is the hardest single fixture in the run.", className='card-p'),
                         html.Div(id='fo-table')
                     ], style=CARD_STYLE),
                 ], style={'padding': '20px 0'})
@@ -10011,21 +10357,10 @@ html.Div(id='mu-validation'),
                         "Every team's remaining fixtures, coloured by difficulty, with doubles and blanks marked.",
                         extra=[
                         html.Div([
-                            html.Span("■"),
-                            html.Span("FDR 1"),
-                            html.Span("■"),
-                            html.Span("FDR 2"),
-                            html.Span("■"),
-                            html.Span("FDR 3"),
-                            html.Span("■"),
-                            html.Span("FDR 4"),
-                            html.Span("■"),
-                            html.Span("FDR 5"),
-                            html.Span("■"),
-                            html.Span("Double GW"),
-                            html.Span("■"),
-                            html.Span("Blank GW"),
-                        ]),
+                            html.Span([html.I(style={'background': c}), t]) for c, t in (
+                                ('#4cc58e', "1, easiest"), ('#b9e6d0', "2"), ('#f1ebf4', "3"), ('#f4b3c8', "4"),
+                                ('#e76b93', "5, hardest"), ('#ffd15c', "Plays twice"), ('#c9c0cd', "No match"))
+                        ], className='ft-key'),
                         ],
                     ),
 
@@ -10057,18 +10392,15 @@ html.Div(id='mu-validation'),
                     ], className='filter-bar'),
 
                     html.Div([
-                        html.H3("Fixture Ticker",
+                        html.H3("Fixture ticker",
                                 id='ticker-title',
                                 style={'color': COLORS['primary'], 'marginBottom': '4px'}),
-                        html.P("Opponent shown in each cell (H = home, A = away). "
-                               "Double GW cells show both fixtures. Beyond 15 gameweeks the "
-                               "cell text is hidden to keep the grid readable. In this case hover over any "
-                               "cell for the fixture.",
+                        html.P("H is home, A is away. Past 15 gameweeks the names are hidden, so tap a cell to see the fixture.",
                                style={'color': COLORS['text_light'], 'marginBottom': '12px'}),
                         html.Div(
                             dcc.Graph(id='ticker-heatmap', config={'displayModeBar': False}),
                             className='chart-scroll'),
-                        html.P("Swipe sideways to see the rest of the window.",
+                        html.P("On a small screen, swipe the grid sideways for later gameweeks.",
                                style={'color': COLORS['text_light'], 'fontSize': '12px',
                                       'margin': '6px 0 0 0'}),
                     ], style=CARD_STYLE),
@@ -10082,7 +10414,7 @@ html.Div(id='mu-validation'),
                 html.Div([
                     # Explanation Card
                     _page_heading('Fixture difficulty',
-                        "Players ranked by how easy their team's next five fixtures are (FDR 1 = easiest, 5 = hardest).",
+                        "How easy each team's next five fixtures are, from 1 (easiest) to 5.",
                     ),
 
                     # Filters
@@ -10120,22 +10452,19 @@ html.Div(id='mu-validation'),
 
                     # Fixture swing detector
                     html.Div([
-                        html.H3("Fixture Swings — Buy the Run Early", className='card-h'),
-                        html.P("Teams whose attacking fixtures change sharply between the next 3 GWs and the 3 after. "
-                               "A positive swing means the run is about to get easier: buy their attackers BEFORE "
-                               "it starts — getting there a week early is the cheap edge. A negative swing means "
-                               "fixtures are about to turn bad.", className='card-p'),
+                        html.H3("Runs about to change", className='card-h'),
+                        html.P("Teams whose next three fixtures differ sharply from the three after. Green means it's about to get easier, so buy before it does.", className='card-p'),
                         _table(
                             id='fdr-swing-table', data=[],
                             columns=[
                                 {'name': 'Team', 'id': 'team'},
                                 {'name': 'aFDR next 3', 'id': 'now_att', 'type': 'numeric'},
                                 {'name': 'aFDR GWs 4-6', 'id': 'later_att', 'type': 'numeric'},
-                                {'name': 'Attack Swing', 'id': 'att_swing', 'type': 'numeric',
+                                {'name': 'Attack swing', 'id': 'att_swing', 'type': 'numeric',
                                  'format': {'specifier': '+.2f'}},
                                 {'name': 'dFDR next 3', 'id': 'now_def', 'type': 'numeric'},
                                 {'name': 'dFDR GWs 4-6', 'id': 'later_def', 'type': 'numeric'},
-                                {'name': 'Defence Swing', 'id': 'def_swing', 'type': 'numeric',
+                                {'name': 'Defence swing', 'id': 'def_swing', 'type': 'numeric',
                                  'format': {'specifier': '+.2f'}},
                             ],
                             sort_action='native', page_size=20,
@@ -10153,24 +10482,22 @@ html.Div(id='mu-validation'),
                                  'backgroundColor': '#fde8ef'},
                             ]
                         ),
-                        html.P("Swing = difficulty of the next 3 minus difficulty of the 3 after. Positive (green) = "
-                               "the later run is EASIER: a buy window. Negative (pink) = it gets harder. "
-                               "Swings under \u00b10.4 are noise.",
+                        html.P("Swing is the difficulty of the next three minus the three after. Under 0.4 either way is noise.",
                                style={'color': COLORS['text_light'], 'fontSize': '13px', 'marginTop': '10px'})
                     ], style=CARD_STYLE),
 
                     # Team FDR Chart
                     html.Div([
-                        html.H3("Team Fixture Difficulty (Next 5 GWs)",
+                        html.H3("Easiest next five",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("Teams sorted by average FDR. Green = easy run, Orange = average run and Red = tough run.",
+                        html.P("Average difficulty of each team's next five. Green is an easy run, yellow average, red tough.",
                                style={'color': COLORS['text_light']}),
                         dcc.Graph(id='fdr-team-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     # Player scatter
                     html.Div([
-                        html.H3("Player Value vs Fixture Difficulty",
+                        html.H3("Form against fixtures",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P(
                             "Find high value players with easy fixtures. Best picks are top left (high points, low FDR).",
@@ -10180,7 +10507,7 @@ html.Div(id='mu-validation'),
 
                     # Table
                     html.Div([
-                        html.H4("Players Ranked by Fixture Difficulty",
+                        html.H4("Every player",
                                 style={'color': COLORS['primary'], 'marginBottom': '16px'}),
                         _table(
                             id='fdr-table',
@@ -10195,7 +10522,7 @@ html.Div(id='mu-validation'),
                                 {'name': 'Own%', 'id': 'ownership', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                                 {'name': 'Avg FDR', 'id': 'avg_fdr_5', 'type': 'numeric',
                                  'format': {'specifier': '.2f'}},
-                                {'name': 'Next 5 Fixtures', 'id': 'fixture_string'},
+                                {'name': 'Next 5 fixtures', 'id': 'fixture_string'},
                             ],
                             sort_action='native',
                             page_size=20,
@@ -10306,19 +10633,19 @@ html.Div(id='mu-validation'),
                                                                  '(under 50% to play)', 'value': 'hide'}],
                                               inputStyle={'marginRight': '6px'}),
                             ], style={'flex': '2', 'minWidth': '220px', 'padding': '8px 10px 0 10px'}),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end',
+                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '14px 18px', 'alignItems': 'flex-end',
                                   'marginTop': '14px'}),
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Projected Points vs Ownership", className='card-h'),
-                        html.P("Top left = projected to score well, owned by few. Bigger bubble = bigger chance "
+                        html.H3("Projected points against ownership", className='card-h'),
+                        html.P("Top left is the place to look: strong projection, few owners. Bigger dots have a bigger chance "
                                "of a 10+ point week.", className='card-p'),
                         dcc.Graph(id='diff-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Top Differentials by Projected Points",
+                        html.H3("Best 25 under your limit",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P("The 25 best projections under your ownership limit, highest first.",
                                style={'color': COLORS['text_light']}),
@@ -10326,7 +10653,7 @@ html.Div(id='mu-validation'),
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Differential Rankings", className='card-h'),
+                        html.H4("Every player", className='card-h'),
                         _table(
                             id='diff-table',
                             data=[],
@@ -10335,9 +10662,9 @@ html.Div(id='mu-validation'),
                                 {'name': 'Team', 'id': 'team_name'},
                                 {'name': 'Pos', 'id': 'position'},
                                 {'name': 'Price', 'id': 'price', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                                {'name': 'Proj Next 5', 'id': 'proj_pts_5', 'type': 'numeric',
+                                {'name': 'Next 5 proj', 'id': 'proj_pts_5', 'type': 'numeric',
                                  'format': {'specifier': '.1f'}},
-                                {'name': 'Proj Next GW', 'id': 'proj_pts_next', 'type': 'numeric',
+                                {'name': 'Next GW proj', 'id': 'proj_pts_next', 'type': 'numeric',
                                  'format': {'specifier': '.1f'}},
                                 {'name': 'Swing', 'id': 'diff_swing', 'type': 'numeric',
                                  'format': {'specifier': '+.1f'}},
@@ -10348,7 +10675,7 @@ html.Div(id='mu-validation'),
                                 {'name': 'Own%', 'id': 'ownership', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                                 {'name': 'Own \u0394', 'id': 'own_delta_dl', 'type': 'numeric',
                                  'format': {'specifier': '+.1f'}},
-                                {'name': 'EO% (Top)', 'id': 'top_eo', 'type': 'numeric',
+                                {'name': 'EO% (top)', 'id': 'top_eo', 'type': 'numeric',
                                  'format': {'specifier': '.1f'}},
                                 {'name': 'Form', 'id': 'form', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                                 {'name': 'PPG', 'id': 'ppg', 'type': 'numeric', 'format': {'specifier': '.2f'}},
@@ -10379,9 +10706,7 @@ html.Div(id='mu-validation'),
             html.Div(id='page-projections', style={'display': 'none'}, children=[
                 _page_heading(
                     "Projections",
-                    "Projected points for every player, for the next gameweek or the next five. They come "
-                    "from the app's full model and are recalculated as new results, injury news, prices "
-                    "and odds arrive."),
+                    "Projected points for every player, updated as results, injuries and odds come in."),
                 html.Div([
                     html.Div([
                         html.Div([
@@ -10440,7 +10765,7 @@ html.Div(id='mu-validation'),
                                "counts nothing. A player flagged as doubtful or injured is scaled down by his "
                                "chance of playing. The next five gameweeks are projected one week at a time, each "
                                "against that week's opponent. Every gameweek's projections are checked against "
-                               "the real points in the Model Lab."),
+                               "the real points in the Model lab."),
                     ], className='lab-how'),
                 ], style=CARD_STYLE),
             ]),
@@ -10505,27 +10830,23 @@ html.Div(id='mu-validation'),
                     ], className='filter-bar'),
 
                     html.Div([
-                        html.H3("Top Captain Picks",
+                        html.H3("Best 20",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("Protect and Chase rank by projected points; top-manager ownership only "
-                               "reorders players within about 1 point of each other. Ceiling ranks by the "
-                               "chance of 15+ points. Bars run highest first; \u2605 (outlined bar) marks the top-ranked "
-                               "captain after the ownership tiebreak (full order in the table below). "
-                               "Green = home, blue = away.",
+                        html.P("Dark bars are at home, light bars away. The star is the pick once ownership has settled near-ties.",
                                style={'color': COLORS['text_light']}),
                         html.Div(id='cap-odds-note', style={'marginBottom': '8px'}),
                         dcc.Graph(id='cap-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Home vs Away PPG", className='card-h'),
+                        html.H3("Points per game, home against away", className='card-h'),
                         html.P(
-                            "Players above the diagonal perform better at home. Use this alongside next fixture venue. Only the top 150 in form players will have Home and Away PPG.", className='card-p'),
+                            "Above the line: better at home. Shows the 150 players in best form.", className='card-p'),
                         dcc.Graph(id='cap-ha-scatter', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Captain Rankings", className='card-h'),
+                        html.H4("Every player", className='card-h'),
                         _table(
                             id='cap-table',
                             data=[],
@@ -10534,7 +10855,7 @@ html.Div(id='mu-validation'),
                                 {'name': 'Team', 'id': 'team_name'},
                                 {'name': 'Pos', 'id': 'position'},
                                 {'name': 'Price', 'id': 'price', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                                {'name': 'Proj Pts', 'id': 'proj_pts_next', 'type': 'numeric',
+                                {'name': 'Projected', 'id': 'proj_pts_next', 'type': 'numeric',
                                  'format': {'specifier': '.2f'}},
                                 {'name': 'P(10+)', 'id': 'p_10', 'type': 'numeric',
                                  'format': {'specifier': '.0f'}},
@@ -10566,10 +10887,10 @@ html.Div(id='mu-validation'),
                                  'format': {'specifier': '.0f'}},
                                 {'name': 'Avail%', 'id': 'avail_pct', 'type': 'numeric',
                                  'format': {'specifier': '.0f'}},
-                                {'name': 'Set Pieces', 'id': 'set_pieces'},
+                                {'name': 'Set pieces', 'id': 'set_pieces'},
                                 {'name': 'BPS/90', 'id': 'bps_per_90', 'type': 'numeric',
                                  'format': {'specifier': '.1f'}},
-                                {'name': 'EO% (Top)', 'id': 'top_eo', 'type': 'numeric',
+                                {'name': 'EO% (top)', 'id': 'top_eo', 'type': 'numeric',
                                  'format': {'specifier': '.1f'}},
                                 {'name': 'Own%', 'id': 'ownership', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                             ],
@@ -10604,7 +10925,7 @@ html.Div(id='mu-validation'),
             # TRANSFER TRENDS PAGE
             html.Div(id='page-transfers', style={'display': 'none'}, children=[
                 html.Div([
-                    _page_heading('Transfer trends and prices',
+                    _page_heading('Transfer trends',
                         "Who managers are buying and selling, and who is closest to a price rise or fall tonight.",
                         how=[
                         html.P([
@@ -10648,16 +10969,14 @@ html.Div(id='mu-validation'),
                     ], className='filter-bar'),
 
                     html.Div([
-                        html.H3("Your Price Alerts", className='card-h'),
-                        html.P("Protecting team value early season compounds into an extra player by January. "
-                               "Load your squad: players at risk of dropping tonight (sell or accept), plus the "
-                               "top-projected non-owned players about to rise (buy before the price does).", className='card-p'),
+                        html.H3("Your price alerts", className='card-h'),
+                        html.P("Load your squad to see who may drop tonight, and which good players you don't own are about to rise.", className='card-p'),
                         html.Div([
                             dcc.Input(id='pa-team-id', type='number', placeholder='FPL Team ID',
                                       style={'padding': '10px 14px', 'borderRadius': '6px',
                                              'border': f'2px solid {COLORS["primary"]}',
                                              'fontSize': '15px', 'width': '180px', 'marginRight': '12px'}),
-                            html.Button("Check My Price Risk", id='pa-load-btn', n_clicks=0,
+                            html.Button("Check my price risk", id='pa-load-btn', n_clicks=0,
                                         style={'backgroundColor': COLORS['primary'], 'color': 'white',
                                                'border': 'none', 'padding': '10px 24px', 'borderRadius': '6px',
                                                'fontSize': '14px', 'fontWeight': '700', 'cursor': 'pointer'}),
@@ -10666,20 +10985,20 @@ html.Div(id='mu-validation'),
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Likely Price Risers", className='card-h'),
+                        html.H3("Most bought", className='card-h'),
                         html.P(
-                            "Players with the highest net transfer-in velocity relative to ownership. Buy before the rise.", className='card-p'),
+                            "Net transfers in this gameweek. Buy before the price rises.", className='card-p'),
                         dcc.Graph(id='xfer-risers-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Likely Price Fallers", className='card-h'),
-                        html.P("Players being sold fastest. Sell before the drop to preserve team value.", className='card-p'),
+                        html.H3("Most sold", className='card-h'),
+                        html.P("Net transfers out this gameweek. Sell before the price drops.", className='card-p'),
                         dcc.Graph(id='xfer-fallers-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H3("Transfer Momentum vs Season Price Change",
+                        html.H3("Transfers against price change",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P("See which players still have room to rise or have further to fall.",
                                style={'color': COLORS['text_light']}),
@@ -10687,7 +11006,7 @@ html.Div(id='mu-validation'),
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Transfer Activity This Gameweek",
+                        html.H4("Every player",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
                         html.P(id='xfer-delta-basis',
                                style={'color': COLORS['text_light'], 'fontSize': '13px',
@@ -10700,15 +11019,15 @@ html.Div(id='mu-validation'),
                                 {'name': 'Team', 'id': 'team_name'},
                                 {'name': 'Pos', 'id': 'position'},
                                 {'name': 'Price', 'id': 'price', 'type': 'numeric', 'format': {'specifier': '.1f'}},
-                                {'name': 'GW In', 'id': 'transfers_in_gw', 'type': 'numeric',
+                                {'name': 'GW in', 'id': 'transfers_in_gw', 'type': 'numeric',
                                  'format': {'specifier': ','}},
-                                {'name': 'GW Out', 'id': 'transfers_out_gw', 'type': 'numeric',
+                                {'name': 'GW out', 'id': 'transfers_out_gw', 'type': 'numeric',
                                  'format': {'specifier': ','}},
                                 {'name': 'Net', 'id': 'net_transfers_gw', 'type': 'numeric',
                                  'format': {'specifier': ','}},
                                 {'name': 'In/Out', 'id': 'transfer_ratio', 'type': 'numeric',
                                  'format': {'specifier': '.2f'}},
-                                {'name': 'Price Status', 'id': 'price_status'},
+                                {'name': 'Price status', 'id': 'price_status'},
                                 {'name': 'Progress %', 'id': 'price_progress', 'type': 'numeric',
                                  'format': {'specifier': '+.1f'}},
                                 {'name': 'Predicted %', 'id': 'price_predicted', 'type': 'numeric',
@@ -10765,10 +11084,8 @@ html.Div(id='mu-validation'),
             # MODEL LAB PAGE
             html.Div(id='page-model-lab', style={'display': 'none'}, children=[
                 _page_heading(
-                    "Model Lab",
-                    "How close the app's projections come to the points players actually score, side by "
-                    "side with FPL's own expected points (xP). Both are locked in at each deadline and "
-                    "checked once the gameweek has finished."),
+                    "Model lab",
+                    "Whose projections land closer to the points players score: the app's, or FPL's own (xP)."),
                 dcc.Loading(html.Div(id='lab-scoreboard'), type='circle', color=COLORS['primary']),
                 html.Div(id='lab-gw-section', style={'display': 'none'}, children=[
                     html.Div([
@@ -10818,7 +11135,7 @@ html.Div(id='mu-validation'),
             html.Div(id='page-xcs', style={'display': 'none'}, children=[
                 html.Div([
                     _page_heading('Expected clean sheets',
-                        "Each team's chance of a clean sheet in every coming fixture, added up over the weeks you choose.",
+                        "Each team's clean sheet chances, added up over the weeks you choose.",
                         how=[
                         html.P([
                             "Projected clean sheets per team over your chosen horizon, from a Poisson model: ",
@@ -10850,12 +11167,12 @@ html.Div(id='xcs-form-note'),
 
                     html.Div([
                         html.H3(id='xcs-chart-title', className='card-h'),
-                        html.P("Hover a bar for the fixture-by-fixture clean sheet probabilities.", className='card-p'),
+                        html.P("Tap a bar for the chance in each fixture.", className='card-p'),
                         dcc.Graph(id='xcs-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Team Clean Sheet Projections", className='card-h'),
+                        html.H4("Every team", className='card-h'),
                         _table(
                             id='xcs-team-table', data=[],
                             columns=[
@@ -10868,7 +11185,7 @@ html.Div(id='xcs-form-note'),
                                 {'name': 'Goals conc/game', 'id': 'recent_goals_conceded', 'type': 'numeric',
                                  'format': {'specifier': '.2f'}},
                                 {'name': 'CS (last 6)', 'id': 'recent_cs'},
-                                {'name': 'Fixture-by-fixture CS%', 'id': 'fixture_string'},
+                                {'name': 'Each fixture, CS%', 'id': 'fixture_string'},
                             ],
                             sort_action='native', page_size=20,
                             style_cell=TABLE_STYLE_CELL, style_header=TABLE_STYLE_HEADER,
@@ -10884,11 +11201,9 @@ html.Div(id='xcs-form-note'),
                     ], style=CARD_STYLE),
 
                     html.Div([
-                        html.H4("Defender & Keeper Picks by Expected Clean Sheets",
+                        html.H4("Defenders and keepers",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("GKP and DEF ranked by their team's xCS over the horizon — cross-referenced with "
-                               "price, projections and ownership so you can pick the cheapest reliable route "
-                               "into a good defence.",
+                        html.P("Ranked by their team's expected clean sheets, with price and ownership alongside.",
                                style={'color': COLORS['text_light'], 'marginBottom': '16px'}),
                         _table(
                             id='xcs-player-table', data=[],
@@ -10898,7 +11213,7 @@ html.Div(id='xcs-form-note'),
                                 {'name': 'Pos', 'id': 'position'},
                                 {'name': 'Price', 'id': 'price', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                                 {'name': 'Team xCS', 'id': 'team_xcs', 'type': 'numeric'},
-                                {'name': 'Proj Next 5', 'id': 'proj_pts_5', 'type': 'numeric',
+                                {'name': 'Next 5 proj', 'id': 'proj_pts_5', 'type': 'numeric',
                                  'format': {'specifier': '.1f'}},
                                 {'name': 'CS/90', 'id': 'cs_per_90', 'type': 'numeric', 'format': {'specifier': '.2f'}},
                                 {'name': 'Mins', 'id': 'minutes', 'type': 'numeric', 'format': {'specifier': ','}},
@@ -10915,7 +11230,7 @@ html.Div(id='xcs-form-note'),
 
             # TRANSFER PLANNER PAGE
             html.Div(id='page-transfer-planner', style={'display': 'none'}, children=[
-                _page_heading("Transfer Planner",
+                _page_heading("Transfer planner",
                               "What to do with your transfers this week, and what's likely to follow."),
 
                 # 1. The squad the plan is built on
@@ -11041,9 +11356,8 @@ html.Div(id='xcs-form-note'),
             # CHIP PLANNER PAGE
             html.Div(id='page-chip-planner', style={'display': 'none'}, children=[
                 _page_heading(
-                    "Chip Planner",
-                    "Which of your chips you still have, and the best gameweek to play each one, worked out "
-                    "from your own fifteen and their fixtures."),
+                    "Chip planner",
+                    "The best gameweek for each chip you still have, from your own squad and its fixtures."),
                 html.Div([
                     html.Div([
                         html.Div([
@@ -11078,7 +11392,7 @@ html.Div(id='xcs-form-note'),
 
             # DEADLINE DASHBOARD PAGE
             html.Div(id='page-deadline', style={'display': 'none'}, children=[
-                _page_heading("This Week", "One set of instructions for the gameweek. Run it on deadline day."),
+                _page_heading("This week", "One set of instructions for the gameweek. Run it on deadline day."),
                 html.Div([
                     html.Div([
                         _field("FPL team ID", dcc.Input(id='dd-team-id', type='number', placeholder='e.g. 1234567',
@@ -11092,8 +11406,7 @@ html.Div(id='xcs-form-note'),
                                                     'cursor': 'pointer', 'width': '100%'}),
                                  className='tp-field tp-auto'),
                     ], className='tp-controls'),
-                    html.P("The league ID is in the address of its standings page. With it, close calls go the way that "
-                           "helps you catch the managers above you.", className='tpn-sub'),
+                    html.P("The league ID is in the address of its standings page.", className='tpn-sub'),
                 ], style=CARD_STYLE),
                 dcc.Loading(html.Div(id='dd-content'), type='circle', color=COLORS['primary']),
                 html.Div(id='dd-record'),
@@ -11117,9 +11430,7 @@ html.Div(id='xcs-form-note'),
                         _filter_bar(_field('League ID', dcc.Input(id='rv-league-id', type='number', placeholder='e.g. 123456', inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
                                     _field('Your team ID (optional)', dcc.Input(id='rv-my-id', type='number', placeholder='e.g. 1234567', inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
                                     html.Div(html.Button('Load league', id='rv-load-btn', n_clicks=0, className='tp-go', style={'backgroundColor': COLORS['primary'], 'color': 'white', 'border': 'none', 'padding': '11px 22px', 'fontSize': '15px', 'cursor': 'pointer', 'width': '100%'}), className='tp-field tp-auto')),
-                        html.P("Your league ID is in the address of the league standings page: "
-                               "fantasy.premierleague.com/leagues/123456/standings/c. Leagues bigger than 20 show "
-                               "the top 20. Add your team ID for the you-against-them views.", className='tp-hint'),
+                        html.P("Your league ID is in the address of its standings page: fantasy.premierleague.com/leagues/123456/standings/c", className='tp-hint'),
                         ],
                     ),
 
@@ -11144,9 +11455,7 @@ html.Div(id='xcs-form-note'),
                     html.Div([
                         html.Div([html.Div([
                             html.H3("This week's transfers"),
-                            html.P("Made changes on the FPL site? FPL keeps them hidden until the deadline, so "
-                                   "add them here and every page uses your updated team. They're saved on this "
-                                   "device and clear themselves when the deadline passes."),
+                            html.P("FPL hides your changes until the deadline. Add them here and every page uses your updated team."),
                         ])], className='lab-card-head'),
                         html.Div([
                             html.Div([
@@ -11200,7 +11509,7 @@ html.Div(id='xcs-form-note'),
 
                     # Explanation
                     _page_heading('Squad builder',
-                        "The highest-scoring 15-player squad for your budget, within FPL's rules (2 GK, 5 DEF, 5 MID, 3 FWD, max 3 per club).",
+                        "The highest-scoring 15-player squad for your budget, within FPL's rules.",
                     ),
 
                     # Controls
@@ -11208,39 +11517,33 @@ html.Div(id='xcs-form-note'),
                         # Row 1: Budget, Objective, Min minutes
                         html.Div([
                             html.Div([
-                                html.Label("Budget (£m)",
+                                html.Label("Budget (£75m to £110m)",
                                            className='f-label'),
                                 dcc.Input(
                                     id='sq-budget', type='number', min=75, max=110, step=0.1, value=100,
-                                    inputMode='decimal', placeholder='e.g. 100.0',
-                                    style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                           'border': '1px solid #ccc', 'fontSize': '15px',
-                                           'boxSizing': 'border-box'}
+                                    inputMode='decimal', placeholder='e.g. 100.0', className='f-input'
                                 ),
-                                html.Div("75.0 to 110.0, in steps of 0.1",
-                                         style={'fontSize': '12px', 'color': COLORS['text_light'],
-                                                'marginTop': '4px'})
                             ], className='tp-field tp-narrow'),
                             html.Div([
-                                html.Label("Optimise For",
+                                html.Label("Optimise for",
                                            className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-objective',
                                     options=[
-                                        {'label': 'Points Per Game (season average)', 'value': 'ppg'},
-                                        {'label': 'Current Form (last 5 GWs)', 'value': 'form'},
-                                        {'label': 'Expected Goal Involvements', 'value': 'expected_goal_involvements'},
-                                        {'label': 'Total Points (season)', 'value': 'total_points'},
+                                        {'label': 'Points per game (season average)', 'value': 'ppg'},
+                                        {'label': 'Form (last 5 GWs)', 'value': 'form'},
+                                        {'label': 'Expected goal involvements', 'value': 'expected_goal_involvements'},
+                                        {'label': 'Total points (season)', 'value': 'total_points'},
                                         {'label': 'Blended (PPG + Form + xGI)', 'value': 'blended'},
-                                        {'label': 'Projected Points (next GW)', 'value': 'proj_pts_next'},
-                                        {'label': 'Projected Points (next 5 GWs)', 'value': 'proj_pts_5'},
+                                        {'label': 'Projected points (next GW)', 'value': 'proj_pts_next'},
+                                        {'label': 'Projected points (next 5 GWs)', 'value': 'proj_pts_5'},
                                         {'label': 'Wildcard: Projected Points (next 8 GWs)', 'value': 'proj_pts_8'},
                                     ],
                                     value='ppg', clearable=False
                                 )
                             ], className='tp-field tp-wide'),
                             html.Div([
-                                html.Label("Build toward chip GW (optional)",
+                                html.Label("Build towards a chip week",
                                            className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-chip-gw', options=[], placeholder='None',
@@ -11248,13 +11551,12 @@ html.Div(id='xcs-form-note'),
                                 )
                             ], className='tp-field'),
 
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end',
-                                  'marginBottom': '20px'}),
+                        ], className='tp-controls'),
 
                         # Row 2: Must include / Must exclude
                         html.Div([
                             html.Div([
-                                html.Label("Must Include (pin players)",
+                                html.Label("Must include",
                                            className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-must-include',
@@ -11269,7 +11571,7 @@ html.Div(id='xcs-form-note'),
                                 )
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Must Exclude (blacklist players)",
+                                html.Label("Must exclude",
                                            className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-must-exclude',
@@ -11283,13 +11585,12 @@ html.Div(id='xcs-form-note'),
                                     placeholder='Search and select players to exclude...',
                                 )
                             ], className='tp-field'),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end',
-                                  'marginBottom': '20px'}),
+                        ], className='tp-controls'),
 
                         # Build button
                         html.Div([
                             html.Button(
-                                "Build Optimal Squad",
+                                "Build my squad",
                                 id='sq-build-btn',
                                 n_clicks=0,
                                 style={
@@ -11303,7 +11604,7 @@ html.Div(id='xcs-form-note'),
                                     'cursor': 'pointer',
                                 }
                             )
-                        ], style={'padding': '0 10px'}),
+                        ], style={'marginTop': '22px'}),
 
                     ], style=CARD_STYLE),
 
@@ -11369,9 +11670,9 @@ def render_stale_stats_banner(_n):
     return html.Div([
         html.Span("Pre-season", style={
             'backgroundColor': COLORS['warning'], 'color': '#3a2c00',
-            'padding': '4px 12px', 'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%',
+            'padding': '4px 12px', 'borderRadius': '6px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%',
             'fontSize': '12px', 'fontWeight': '700',
-            'textTransform': 'uppercase', 'letterSpacing': '0.5px',
+            
             'marginRight': '12px', 'whiteSpace': 'nowrap', 'flexShrink': '0'
         }),
         html.Span([
@@ -11388,7 +11689,6 @@ def render_stale_stats_banner(_n):
     ], style={
         'display': 'flex', 'alignItems': 'flex-start', 'flexWrap': 'wrap', 'gap': '4px',
         'backgroundColor': '#fff8e1', 'border': '1px solid #ffe082',
-        'borderLeft': f"4px solid {COLORS['warning']}",
         'borderRadius': '8px', 'padding': '14px 18px', 'marginBottom': '20px'
     })
 
@@ -11649,22 +11949,24 @@ def update_refresh_status(n):
 def _refresh_status_text(n):
     """Check data freshness every 2 minutes. Trigger background refresh if stale."""
     check_and_refresh()
-    current_gw_now = DATA.get('current_gw')
-    if current_gw_now:
-        gw_text = [html.Span(current_gw_now['name'], className='hdr-long'),
-                   html.Span(f"GW{current_gw_now['id']}", className='hdr-short')]
+    # What you need from a header: when the next deadline is, and that the
+    # numbers are current
+    nxt, cur = DATA.get('next_gw') or {}, DATA.get('current_gw') or {}
+    dl = _uk_when(nxt.get('deadline_time'))
+    if dl and not _deadline_passed(nxt):
+        gw_text = [f"GW{nxt['id']} deadline ", html.Span(dl, className='hdr-long'),
+                   html.Span(re.sub(r' \d+ \w+,', '', dl), className='hdr-short')]
     else:
-        gw_text = "N/A"
+        gw_text = f"GW{cur['id']} in progress" if cur else "Season complete"
     last = DATA.get('last_refresh', 0)
     if last > 0:
         refresh_time = datetime.fromtimestamp(last, tz=ZoneInfo('Europe/London')).strftime('%H:%M')
-        age_mins = int((time.time() - last) / 60)
         if DATA.get('refreshing', False):
-            return gw_text, "Refreshing data..."
+            return gw_text, "Updating now"
         if not DATA.get('heavy_loaded', False):
-            return gw_text, f"Updated {refresh_time} ({age_mins}m ago) | Loading detailed stats..."
-        return gw_text, f"Updated {refresh_time} ({age_mins}m ago)"
-    return gw_text, "Loading..."
+            return gw_text, f"Updated {refresh_time}, more stats loading"
+        return gw_text, f"Updated {refresh_time}"
+    return gw_text, "Loading"
 
 
 def filter_data(position, team, max_price, min_minutes, positions_allowed=None):
@@ -11689,6 +11991,14 @@ def filter_data(position, team, max_price, min_minutes, positions_allowed=None):
     return filtered
 
 
+# --- Pages that load your team, with your pending transfers applied ---
+# The Transfer Planner's settings, in solve_plan's order: every page showing
+# the plan uses them, so it's the same plan everywhere
+PLAN_SETTINGS = [State('tp-ft', 'value'), State('tp-plan-gws', 'value'), State('tp-max-hits', 'value'),
+                 State('tp-mode', 'value'), State('tp-league', 'value'), State('tp-keep', 'value'),
+                 State('tp-avoid', 'value')]
+
+
 # HOME TAB (dynamic - rebuilds from fresh DATA on each interval tick)
 @callback(
     Output('home-content', 'children'),
@@ -11701,7 +12011,6 @@ def update_home_tab(n):
     data = get_data()
     df_now = data.get('df_active', pd.DataFrame())
     current_gw_now = data.get('current_gw')
-    next_gw_now = data.get('next_gw')
     total_mgrs = data.get('total_managers', 0)
 
     # Both are null until a gameweek has actually been scored — `or 0` is unsafe
@@ -11746,15 +12055,6 @@ def update_home_tab(n):
 
     gw_label = f"GW{current_gw_now['id']}" if current_gw_now else "This GW"
     return html.Div([
-        _home_hero(next_gw_now, current_gw_now, avg_gw, highest_gw),
-        _home_model_strip(data.get('model_scoreboard') or {}),
-        html.Div([
-            _home_tile("Managers", f"{total_mgrs:,}", "Playing worldwide"),
-            _home_tile(f"{gw_label} Average", f"{avg_gw} pts", "Across every team"),
-            _home_tile(f"{gw_label} Highest", f"{highest_gw} pts", "Best score this gameweek"),
-            _home_tile("Chips played", f"{total_chips:,}" if total_chips else "–", f"In {gw_label}"),
-        ], className='tile-grid'),
-
         _home_section_head("Player spotlights", "Who the game is backing, and who's delivering",
                            'captain', 'Captaincy'),
         html.Div([
@@ -11776,13 +12076,16 @@ def update_home_tab(n):
                            f"so far (two chip sets a season, so a share can pass 100%)",
                            'chip-planner', 'Chip planner'),
         _home_chips(chips, season_chips),
-    ], style={'paddingTop': '4px'})
 
-
-def _home_jump(label, page, cls='link-btn'):
-    """A button that opens another page. Each page may appear only once on
-    Home: the jump buttons are keyed by page, so a repeat would clash."""
-    return html.Button(label, id={'type': 'home-jump', 'page': page}, n_clicks=0, className=cls)
+        _home_section_head(f"{gw_label} across FPL", "How every manager in the game got on"),
+        html.Div([
+            _home_tile("Average", f"{avg_gw} pts", "Across every team"),
+            _home_tile("Highest", f"{highest_gw} pts", "Best score of the week"),
+            _home_tile("Chips played", f"{total_chips:,}" if total_chips else "–", f"In {gw_label}"),
+            _home_tile("Managers", f"{total_mgrs:,}", "Playing worldwide"),
+        ], className='tile-grid'),
+        _home_model_strip(data.get('model_scoreboard') or {}),
+    ])
 
 
 def _countdown_text(deadline_utc, now=None):
@@ -11795,49 +12098,161 @@ def _countdown_text(deadline_utc, now=None):
     return f"{d}d {h}h {m}m" if d else (f"{h}h {m}m" if h else f"{m}m")
 
 
-def _home_hero(next_gw, current_gw, avg_gw, highest_gw):
-    if next_gw:
-        deadline = datetime.fromisoformat(next_gw['deadline_time'].replace('Z', '+00:00'))
-        local = deadline.astimezone(ZoneInfo('Europe/London'))
-        title = next_gw['name']
-        sub = f"Deadline {local.strftime('%a')} {local.day} {local.strftime('%b')} at {local.strftime('%H:%M')} (UK time)"
-        countdown = html.Div([
-            # The page script re-counts every element carrying data-deadline
-            html.Div(_countdown_text(deadline), className='home-countdown-num',
-                     **{'data-deadline': deadline.isoformat()}),
-            html.Div("until the deadline", className='home-countdown-lbl'),
-        ], className='home-countdown')
+def _home_title(next_gw):
+    if not next_gw or _deadline_passed(next_gw):
+        cur = (DATA.get('current_gw') or {}).get('name')
+        return [html.H1((next_gw or {}).get('name') or cur or "Season complete"),
+                html.P("Under way. Next week's plan appears once FPL opens the next gameweek." if next_gw
+                       else "No more deadlines this season.", className='home-hero-sub')]
+    deadline = datetime.fromisoformat(next_gw['deadline_time'].replace('Z', '+00:00'))
+    local = deadline.astimezone(ZoneInfo('Europe/London'))
+    return [html.H1(next_gw['name']),
+            html.P([
+                # The page script re-counts every element carrying data-deadline
+                html.B(_countdown_text(deadline), **{'data-deadline': deadline.isoformat()}),
+                f" to the deadline, {local.strftime('%A')} {local.day} {local.strftime('%B')} at "
+                f"{local.strftime('%H:%M')}"], className='home-hero-sub')]
+
+
+def _home_week(got):
+    """Your transfer, captain and chip, as headlines."""
+    q, chip, line = got
+    now, name = q['plan']['weeks'][0], q['info']['web_name'].to_dict()
+    pts = q['proj'][q['gws'][0]].to_dict()
+    if chip['squad'] or chip['xi']:
+        move, why = f"None: play your {CHIP_LABELS[chip['chip']]}", "It builds the team shown here."
+    elif now['in']:
+        pairs = q['pairs'](now)
+        move = [html.Div(f"Sell {name[o]}, buy {name[i]}") for o, i in pairs]
+        gain = sum(q['proj'].loc[i].sum() - q['proj'].loc[o].sum() for o, i in pairs)
+        why = f"{gain:.1f} more projected points over {len(q['gws'])} gameweeks" + (
+            f", for a {HIT_COST * now['hits']} point hit" if now['hits'] else "")
     else:
-        title, sub, countdown = "Season complete", "No more deadlines this season", None
-    last = (f" | {current_gw['name']}: Average: {avg_gw} pts | Highest: {highest_gw}"
-            if current_gw else "")
+        move, why = no_transfer_reason(now, q['max_hits'])
+    row = lambda k, t, w: html.Div([html.Dt(k), html.Dd([html.Div(t, className='hh-t'), html.P(w) if w else None])])
+    return html.Dl([
+        row("Transfer", move, why),
+        row("Captain", name[line['cap']], f"{pts.get(line['cap'], 0):.1f} projected, before doubling. "
+                                         f"Vice-captain {name.get(line['vice'], '-')}."),
+        row("Chip", f"Play your {CHIP_LABELS[chip['chip']]}" if chip['chip'] else "Don't play one", None),
+    ], className='hh-week')
+
+
+def _home_pitch(got=None):
+    """The team to pick, laid out as it lines up."""
+    if got is None:
+        return html.Div([html.Div(className='pitch-row') for _ in range(4)], className='pitch empty')
+    q, chip, line = got
+    info, pts = q['info'], q['proj'][q['gws'][0]].to_dict()
+    new = set(q['plan']['weeks'][0]['in']) if not (chip['squad'] or chip['xi']) else set()
+    rows = []
+    for ps in ('GKP', 'DEF', 'MID', 'FWD'):
+        ids = sorted([i for i in line['xi'] if info.at[i, 'position'] == ps], key=lambda i: -pts.get(i, 0))
+        rows.append(html.Div([
+            html.Div([html.Div(info.at[i, 'web_name'], className='pl-n'),
+                      html.Div(f"{pts.get(i, 0) * (1 if i != line['cap'] else 3 if chip['chip'] == '3xc' else 2):.1f}", className='pl-p')],
+                     className='pl' + (' cap' if i == line['cap'] else ' new' if i in new else ''))
+            for i in ids], className='pitch-row'))
+    total = sum(pts.get(i, 0) for i in line['xi']) + pts.get(line['cap'], 0) * (2 if chip['chip'] == '3xc' else 1)
+    key = [html.Span([html.I(className='cap'), "Captain, points " + ("tripled" if chip['chip'] == '3xc' else "doubled")])]
+    if new & set(line['xi']):
+        key.append(html.Span([html.I(className='new'), "New signing"]))
     return html.Div([
-        html.Div([
-            html.Div([
-                html.P("Next deadline" if next_gw else "Fantasy Premier League", className='home-eyebrow'),
-                html.H1(title),
-                html.P(sub + last, className='home-hero-sub'),
-            ]),
-            countdown,
-        ], className='home-hero-top'),
-        html.Div([
-            _home_jump("This week's instructions", 'deadline', 'home-action primary'),
-            _home_jump("Plan transfers", 'transfer-planner', 'home-action'),
-            _home_jump("My squad", 'my-squad', 'home-action'),
-            _home_jump("Find differentials", 'differentials', 'home-action'),
-        ], className='home-actions'),
-    ], className='home-hero')
+        html.Div([html.B(f"{total:.0f} points"), " projected for your best XI"], className='pitch-head'),
+        html.Div(rows, className='pitch'), html.Div(key, className='pitch-key')])
+
+
+def _nth(n):
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _home_league(place):
+    """Your mini-league: where you stand and what it takes to move up."""
+    me, above, below, left = place['me'], place['above'], place['below'], place['left']
+    pt = lambda n: f"{n:,} point{'s' if n != 1 else ''}"
+    if above:
+        near, lead = above[0], above[-1]
+        say = f"{pt(near['gap'])} behind {near['player_name']}"
+        say += f" and {lead['gap']:,} behind {lead['player_name']} at the top." if lead is not near else "."
+        if left:
+            each = near['gap'] / left
+            say += (f" With {left} gameweek{'s' if left != 1 else ''} left, that's "
+                    + (f"{round(each, 1):g} point{'' if round(each, 1) == 1 else 's'} a week to catch "
+                       f"{near['player_name']}." if each >= 0.95 else
+                       f"less than a point a week to catch {near['player_name']}."))
+    elif below:
+        say = f"You lead by {pt(-below[0]['gap'])} from {below[0]['player_name']}."
+    else:
+        say = "You're level at the top."
+    rows = [html.Tr([
+        html.Td(r['place'], className='num'),
+        html.Td([html.Div("You" if r['you'] else r['player_name'], className='nm'), html.Div(r['entry_name'], className='sub')]),
+        html.Td(f"{r.get('event_total') or 0}", className='num wk'),
+        html.Td(f"{r.get('total') or 0:,}", className='num tot'),
+        html.Td("" if r['you'] else "level" if not r['gap'] else f"{abs(r['gap']):,} {'ahead' if r['gap'] > 0 else 'behind'}",
+                className='num'),
+    ], className='you' if r['you'] else '') for r in place['rows']]
+    return html.Div([
+        html.Div([html.H2(f"{_nth(me['place'])} in {place['name']}"), html.P(say),
+                  _home_jump("Compare squads with your rivals", 'rivals')], className='hl-say'),
+        html.Table([html.Thead(html.Tr([html.Th(""), html.Th("Manager"), html.Th("Last week", className='num wk'),
+                                        html.Th("Total", className='num'), html.Th("From you", className='num')])),
+                    html.Tbody(rows)], className='hl-table'),
+    ], className='home-league')
+
+
+@callback(
+    [Output('home-title', 'children'), Output('home-week', 'children'), Output('home-pitch', 'children'),
+     Output('home-league', 'children'), Output('home-setup', 'style'), Output('home-poll', 'disabled')],
+    [Input('active-page', 'data'), Input('saved-team-id', 'data'), Input('saved-league-id', 'data'),
+     Input('pending-transfers', 'modified_timestamp'), Input('data-version', 'data'),
+     Input('home-poll', 'n_intervals')],
+    [*PLAN_SETTINGS, State('pending-transfers', 'data')],
+)
+@with_pending
+def home_week_view(active, team_id, league_id, _ts, version, _n, *settings):
+    """The top of Home. Shows the last answer straight away and works out a
+    new one in the background, checked for by home-poll."""
+    if active not in (None, 'home') or not version:
+        raise PreventUpdate                  # typing an ID on another page, or data still loading
+    title, nxt = _home_title(DATA.get('next_gw')), DATA.get('next_gw') or {}
+    show, hide = {}, {'display': 'none'}
+    if not team_id:
+        return title, None, _home_pitch(), None, show, True
+    settings = list(settings)
+    settings[4] = league_id or settings[4]
+    key = _week_key(team_id, settings)
+    with _WEEK_LOCK:
+        hit = _WEEK_CACHE.get(key)
+        old = hit or max((v for v in _WEEK_CACHE.values() if v[1] == int(team_id)), key=lambda v: v[0], default=None)
+    # An answer with something missing (FPL not replying) is soon tried again
+    whole = bool(hit) and not isinstance(hit[2], str) and (hit[3] or not settings[4])
+    fresh = bool(hit) and time.time() - hit[0] < (WEEK_CACHE_SECS if whole else 120)
+    if not fresh:
+        start_week_job(key, team_id, settings[4], settings)
+        if ctx.triggered_id == 'home-poll':
+            raise PreventUpdate              # still working: leave the page as it is
+    setup = hide if settings[4] else show
+    if not old:
+        return title, html.P("Working out your week. This can take up to a minute.", className='hh-say'), \
+            _home_pitch(), None, setup, False
+    _, _, got, place = old
+    league = _home_league(place) if place else None
+    if isinstance(got, str) or _deadline_passed(nxt):
+        note = got if isinstance(got, str) else None
+        return title, html.P(note, className='hh-say') if note else None, _home_pitch(), league, setup, fresh
+    return title, _home_week(got), _home_pitch(got), league, setup, fresh
 
 
 def _home_model_strip(board):
-    """Model vs FPL in one row; the full scoreboard is in the Model Lab."""
+    """Model vs FPL in one row; the full scoreboard is in the Model lab."""
     if not board.get('gws'):
         return html.Div([
             html.Div([
                 html.P("Model vs FPL's projections", className='tile-label'),
                 html.Div("Tracking has started. The first head-to-head appears once a gameweek with "
                          "saved projections has finished.", className='model-verdict'),
-                _home_jump("Model Lab →", 'model-lab'),
+                _home_jump("Model lab", 'model-lab'),
             ], style={'gridColumn': '1 / -1'}),
         ], className='model-strip')
     gws = board['gws']
@@ -11860,7 +12275,7 @@ def _home_model_strip(board):
         html.Div([
             html.P(f"Model vs FPL | {gws} gameweek{'s' if gws != 1 else ''}", className='tile-label'),
             html.Div(verdict, className='model-verdict'),
-            _home_jump("Full scoreboard →", 'model-lab'),
+            _home_jump("Full scoreboard", 'model-lab'),
         ]),
         pair("Typical error", f"{board['rmse_model']:.2f}", f"{board['rmse_fpl']:.2f}", beats),
         pair("Top 10 picks", f"{board['top10_model']:.1f}", f"{board['top10_fpl']:.1f}",
@@ -11878,7 +12293,7 @@ def _home_tile(label, value, sub):
 def _home_section_head(title, sub, page=None, link=None):
     return html.Div([
         html.Div([html.H2(title), html.P(sub)]),
-        _home_jump(f"{link} →", page) if page else None,
+        _home_jump(link, page) if page else None,
     ], className='section-head')
 
 
@@ -11897,7 +12312,7 @@ def _home_person(player, tag, stat, page=None, link=None):
             html.Div(f"{player['team_name']} | {player['position']} | £{player['price']:.1f}m",
                      className='person-meta'),
             html.Div([html.Div(stat, className='person-stat'),
-                      _home_jump(f"{link} →", page, 'link-btn person-link') if page else None],
+                      _home_jump(link, page, 'link-btn person-link') if page else None],
                      className='person-foot'),
         ], className='person-body'),
     ], className='person' + (' linked' if page else ''))
@@ -12091,7 +12506,7 @@ def load_my_rank(visit, _n, team_id, target):
     prevent_initial_call=True
 )
 def refresh_my_rank(_tick, team_id, target):
-    """Quiet refresh every couple of minutes while My Rank is open (no
+    """Quiet refresh every couple of minutes while My rank is open (no
     spinner, the page just updates)."""
     if not team_id:
         raise PreventUpdate
@@ -12276,9 +12691,9 @@ def update_bonus(position, team, max_price, min_minutes, _visit=None):
                              color_discrete_map={'DEF': COLORS['primary'], 'MID': COLORS['accent'],
                                                  'FWD': COLORS['info']})
     scatter_fig.add_hline(y=SEASON['thresholds'].get('DEF', 10), line_dash="dash", line_color=COLORS['primary'],
-                          annotation_text="DEF Threshold (10)", annotation_position="top right")
+                          annotation_text="Defenders need 10", annotation_position="top right")
     scatter_fig.add_hline(y=SEASON['thresholds'].get('MID', 12), line_dash="dash", line_color=COLORS['accent'],
-                          annotation_text="MID/FWD Threshold (12)", annotation_position="bottom right")
+                          annotation_text="Midfielders and forwards need 12", annotation_position="bottom right")
     scatter_fig.update_layout(template='plotly_white', height=400, xaxis_title='Price (£m)',
                               yaxis_title='Defcon per 90',
                               font=dict(family=FONT_FAMILY))
@@ -12287,8 +12702,8 @@ def update_bonus(position, team, max_price, min_minutes, _visit=None):
     bar_fig = go.Figure()
     bar_fig.add_trace(go.Bar(
         x=top_25['web_name'], y=top_25['defcon_vs_bonus'],
-        marker_color=[COLORS['success'] if x >= 0 else COLORS['danger'] for x in top_25['defcon_vs_bonus']],
-        text=top_25['defcon_vs_bonus'].round(2), textposition='outside'
+        marker_color=[COLORS['primary'] if x >= 0 else MUTED_BAR for x in top_25['defcon_vs_bonus']],
+        text=[f'{v:+.1f}' for v in top_25['defcon_vs_bonus']], textposition='outside'
     ))
     bar_fig.add_hline(y=0, line_color='#333', line_width=2)
     bar_fig.update_layout(template='plotly_white', height=400, xaxis_tickangle=-45,
@@ -12300,7 +12715,7 @@ def update_bonus(position, team, max_price, min_minutes, _visit=None):
             'bonus_rate', 'ownership']
     table_data = prepare_table_data(filtered.nlargest(50, 'defcon_vs_bonus'), cols)
 
-    return scatter_fig, bar_fig, table_data
+    return (tidy_scatter(scatter_fig, 'Price, £m', 'Defcons per 90'), ranked_bars(bar_fig), table_data)
 
 
 # BONUS CONSISTENCY
@@ -12373,8 +12788,7 @@ def update_consistency(position, team, max_price, min_games, min_minutes, _n):
     bar_fig.add_trace(go.Bar(
         x=top_25['web_name'],
         y=top_25['hit_rate'],
-        marker_color=[COLORS['success'] if x >= 50 else (COLORS['warning'] if x >= 25 else COLORS['danger']) for x in
-                      top_25['hit_rate']],
+        marker_color=[COLORS['primary'] if x >= 50 else MUTED_BAR for x in top_25['hit_rate']],
         text=[f"{x:.0f}%" for x in top_25['hit_rate']],
         textposition='outside',
         hovertemplate='%{x}<br>%{customdata[2]}  %{customdata[3]}<br>Hit Rate: %{y:.1f}%<br>Bonus Games: %{customdata[0]}/%{customdata[1]}<extra></extra>',
@@ -12418,7 +12832,9 @@ def update_consistency(position, team, max_price, min_games, min_minutes, _n):
             'starts_60', 'avg_defcon_qualifying', 'max_defcon_game', 'min_defcon_game', 'ownership']
     table_data = prepare_table_data(filtered.nlargest(50, 'hit_rate'), cols)
 
-    return bar_fig, scatter_fig, table_data
+    return (ranked_bars(bar_fig, (50, 'Half their games')),
+            tidy_scatter(scatter_fig, 'Average defcons in games of 60+ minutes', 'Bonus hit rate, %',
+                         score=lambda x, y: y + x * 3), table_data)
 
 
 # DEFCON
@@ -12447,7 +12863,7 @@ def update_defcon(position, team, max_price, min_minutes, _visit=None):
             'defcon_diff', 'ownership']
     table_data = prepare_table_data(filtered.nlargest(50, 'defcon_per_90'), cols)
 
-    return fig, table_data
+    return tidy_scatter(fig, 'Expected defcons', 'Actual defcons', 'As expected'), table_data
 
 
 # XG
@@ -12476,7 +12892,8 @@ def update_xg(position, team, max_price, min_minutes, _visit=None):
             'expected_assists', 'xa_diff', 'ownership']
     table_data = prepare_table_data(filtered.sort_values('xg_diff').head(50), cols)
 
-    return fig, table_data
+    return tidy_scatter(fig, 'Expected goals', 'Goals scored', 'As expected',
+                        lambda x, y: abs(y - x) + (x + y) / 4), table_data
 
 
 # UNDERLYING NUMBERS
@@ -12509,7 +12926,8 @@ def update_underlying(position, team, max_price, min_minutes, _visit=None):
             'ict_per_90', 'bps_per_90', 'form', 'ownership']
     table_data = prepare_table_data(filtered.nlargest(50, 'xgi_per_90'), cols)
 
-    return fig, table_data
+    return tidy_scatter(fig, 'Expected goal involvements per 90', 'Actual goal involvements per 90', 'As expected',
+                        lambda x, y: abs(y - x) + (x + y) / 4), table_data
 
 
 # VALUE
@@ -12534,7 +12952,7 @@ def update_value(position, team, max_price, min_minutes, _visit=None):
     cols = ['web_name', 'team_name', 'position', 'price', 'total_points', 'points_per_million', 'form', 'ownership']
     table_data = prepare_table_data(filtered.nlargest(50, 'points_per_million'), cols)
 
-    return fig, table_data
+    return tidy_scatter(fig, 'Price, £m', 'Points this season', score=lambda x, y: y - x * 2), table_data
 
 
 # FORM
@@ -12554,8 +12972,9 @@ def update_form(position, team, max_price, min_minutes, _visit=None):
                  hover_data=['team_name', 'form', 'ppg'],
                  text=top_form['form_vs_season'].round(1),
                  labels={'form_vs_season': 'Form vs Season', 'web_name': 'Player'})
-    fig.update_traces(marker_color=[COLORS['success'] if x > 0 else COLORS['warning'] for x in top_form['form_vs_season']],
-                      textposition='outside')
+    fig.update_traces(marker_color=COLORS['primary'], text=[f"{x:+.1f}" for x in top_form['form_vs_season']],
+                      hovertemplate='%{x}, %{customdata[0]}<br>%{y:+.1f} on their season average<br>'
+                                    'Form %{customdata[1]}, average %{customdata[2]}<extra></extra>')
     fig.update_layout(template='plotly_white', height=400, xaxis_tickangle=-45,
                       font=dict(family=FONT_FAMILY))
 
@@ -12563,7 +12982,7 @@ def update_form(position, team, max_price, min_minutes, _visit=None):
             'adj_xgi90', 'sched_factor', 'ownership']
     table_data = prepare_table_data(filtered.sort_values('form_vs_season', ascending=False).head(50), cols)
 
-    return fig, table_data
+    return ranked_bars(fig), table_data
 
 
 # CLEAN SHEETS
@@ -12577,9 +12996,10 @@ def update_cs(position, team, max_price, min_minutes, _visit=None):
     filtered = filter_data(position, team, max_price, min_minutes, positions_allowed=['GKP', 'DEF'])
     filtered = filtered.dropna(subset=['cs_per_90', 'gc_per_90'])
 
-    fig = px.scatter(filtered, x='gc_per_90', y='cs_per_90', color='team_name', size='minutes',
-                     hover_name='web_name', hover_data=['price', 'clean_sheets', 'goals_conceded'],
-                     labels={'team_name': 'Club', 'gc_per_90': 'Goals Conceded per 90',
+    fig = px.scatter(filtered, x='gc_per_90', y='cs_per_90', color='position', size='minutes',
+                     hover_name='web_name', hover_data=['team_name', 'price', 'clean_sheets', 'goals_conceded'],
+                     color_discrete_map={'GKP': '#8a7f8f', 'DEF': COLORS['primary']},
+                     labels={'gc_per_90': 'Goals Conceded per 90',
                              'cs_per_90': 'Clean Sheet per 90'})
     fig.update_layout(template='plotly_white', height=400, font=dict(family=FONT_FAMILY))
 
@@ -12587,7 +13007,7 @@ def update_cs(position, team, max_price, min_minutes, _visit=None):
             'gc_per_90', 'ownership']
     table_data = prepare_table_data(filtered.nlargest(50, 'cs_per_90'), cols)
 
-    return fig, table_data
+    return tidy_scatter(fig, 'Goals conceded per 90', 'Clean sheets per 90'), table_data
 
 
 # FIXTURE DIFFICULTY
@@ -12619,7 +13039,7 @@ def update_fdr(position, team, max_price, min_minutes, _visit=None):
         bar_fig.add_trace(go.Bar(
             x=team_fdr['team_name'],
             y=team_fdr['avg_fdr_5'],
-            marker_color=[COLORS['success'] if x <= 2.6 else (COLORS['warning'] if x <= 3.5 else COLORS['danger']) for x
+            marker_color=[COLORS['success'] if x <= 2.6 else (MUTED_BAR if x <= 3.5 else COLORS['danger']) for x
                           in team_fdr['avg_fdr_5']],
             text=[f"{x:.2f}" for x in team_fdr['avg_fdr_5']],
             textposition='outside',
@@ -12642,7 +13062,7 @@ def update_fdr(position, team, max_price, min_minutes, _visit=None):
         empty_fig.add_annotation(text="No players match current filters", xref="paper", yref="paper",
                                  x=0.5, y=0.5, showarrow=False, font=dict(size=16, color=COLORS['text_light']))
         empty_fig.update_layout(template='plotly_white', height=400)
-        return bar_fig, empty_fig, []
+        return ranked_bars(bar_fig, (3.0, 'Average')), empty_fig, []
 
     # Scatter - Total Points vs FDR
     plot_df = filtered.copy()
@@ -12671,12 +13091,14 @@ def update_fdr(position, team, max_price, min_minutes, _visit=None):
             'fixture_string']
     table_data = prepare_table_data(filtered.nsmallest(50, 'avg_fdr_5'), cols)
 
-    return bar_fig, scatter_fig, table_data
+    return (ranked_bars(bar_fig, (3.0, 'Average')),
+            tidy_scatter(scatter_fig, 'Average difficulty of the next five', 'Form',
+                         score=lambda x, y: y - x * 2), table_data)
 
 
 # --- FIXTURE TICKER ---
 @callback(
-    [Output('ticker-heatmap', 'figure'), Output('ticker-title', 'children')],
+    [Output('ticker-heatmap', 'figure'), Output('ticker-title', 'children'), Output('ticker-heatmap', 'style')],
     [Input('ticker-sort', 'value'), Input('ticker-gws', 'value'),
      Input('visit-fixture-ticker', 'data')],
     prevent_initial_call=True
@@ -12699,7 +13121,7 @@ def update_fixture_ticker(sort_by, num_gws, n):
                            x=0.5, y=0.5, showarrow=False,
                            font=dict(size=16, color=COLORS['text_light']))
         fig.update_layout(template='plotly_white', height=500)
-        return [fig, "Fixture Ticker"]
+        return [fig, "Fixtures", {}]
 
     if teams_df.empty or not fixtures_data:
         return _empty('Data loading — please wait...')
@@ -12782,20 +13204,20 @@ def update_fixture_ticker(sort_by, num_gws, n):
     # Each band is centred on its integer; colour switches at (n + 0.5)/6.
     # All values guaranteed within [0, 1].
     colorscale = [
-        [0/6,    '#d0d0d0'],  # 0 BGW  (grey)
-        [0.5/6,  '#d0d0d0'],
-        [0.5/6,  '#00ff87'],  # 1 FDR1 (bright green)
-        [1.5/6,  '#00ff87'],
-        [1.5/6,  '#7dde9e'],  # 2 FDR2 (soft green)
-        [2.5/6,  '#7dde9e'],
-        [2.5/6,  '#ffc107'],  # 3 FDR3 (amber)
-        [3.5/6,  '#ffc107'],
-        [3.5/6,  '#ff7043'],  # 4 FDR4 (orange-red)
-        [4.5/6,  '#ff7043'],
-        [4.5/6,  '#dc3545'],  # 5 FDR5 (red)
-        [5.5/6,  '#dc3545'],
-        [5.5/6,  '#00bcd4'],  # 6 DGW  (cyan — distinct from FDR scale, readable with dark text)
-        [1.0,    '#00bcd4'],
+        [0/6,    '#c9c0cd'],  # 0 BGW  
+        [0.5/6,  '#c9c0cd'],
+        [0.5/6,  '#4cc58e'],  # 1 FDR1 
+        [1.5/6,  '#4cc58e'],
+        [1.5/6,  '#b9e6d0'],  # 2 FDR2 
+        [2.5/6,  '#b9e6d0'],
+        [2.5/6,  '#f1ebf4'],  # 3 FDR3 
+        [3.5/6,  '#f1ebf4'],
+        [3.5/6,  '#f4b3c8'],  # 4 FDR4 
+        [4.5/6,  '#f4b3c8'],
+        [4.5/6,  '#e76b93'],  # 5 FDR5 
+        [5.5/6,  '#e76b93'],
+        [5.5/6,  '#ffd15c'],  # 6 DGW  (gold: outside the green-to-pink scale)
+        [1.0,    '#ffd15c'],
     ]
 
     # Adaptive sizing: fewer columns = bigger, clearer cells. Past 15 columns
@@ -12837,21 +13259,21 @@ def update_fixture_ticker(sort_by, num_gws, n):
     fig.update_layout(
         template='plotly_white',
         height=height,
-        width=118 + _cell_w * max(n_cols, 1) + 28,
         font=dict(family=FONT_FAMILY, size=12),
         xaxis=dict(side='top', tickangle=0 if n_cols <= 15 else -45,
                    fixedrange=True, tickfont=dict(size=tick_font)),
-        yaxis=dict(autorange='reversed', fixedrange=True, tickfont=dict(size=12)),
-        margin=dict(l=110, r=18, t=56, b=10),
+        yaxis=dict(autorange='reversed', fixedrange=True, tickfont=dict(size=14)),
+        margin=dict(l=108, r=4, t=40, b=6),
     )
 
     if showing_all:
-        title = "Fixture Ticker: Remainder of the Season"
+        title = "Rest of the season"
     else:
-        title = (f"Fixture Ticker: Next {len(remaining_gws)} Gameweeks "
-                 f"(GW{remaining_gws[0]} to GW{remaining_gws[-1]})")
+        title = (f"GW{remaining_gws[0]} to GW{remaining_gws[-1]}"
+                 if len(remaining_gws) > 1 else f"GW{remaining_gws[0]}")
 
-    return [fig, title]
+    return [fig, title, {'minWidth': f'{112 + _cell_w * max(n_cols, 1)}px',
+                         'maxWidth': f'{112 + (170 if n_cols > 2 else 320) * max(n_cols, 1)}px'}]
 
 
 # --- OWNERSHIP DIFFERENTIALS ---
@@ -12915,7 +13337,7 @@ def update_differentials(position, team, max_price, max_own, min_minutes, horizo
     bar_fig = go.Figure()
     bar_fig.add_trace(go.Bar(
         x=top_25['web_name'], y=top_25['_proj'],
-        marker_color=COLORS['accent'],
+        marker_color=COLORS['primary'],
         text=[f"{x:.1f}" for x in top_25['_proj']],
         textposition='outside',
         hovertemplate=('%{x}<br>Projected: %{y:.1f}<br>Own: %{customdata[0]:.1f}%<br>'
@@ -12931,7 +13353,8 @@ def update_differentials(position, team, max_price, max_own, min_minutes, horizo
             'p_10', 'start_rate', 'ownership', 'own_delta_dl', 'top_eo', 'form', 'ppg', 'fixture_string']
     table_data = prepare_table_data(filtered.assign(_proj=proj).nlargest(50, '_proj'), cols)
 
-    return scatter_fig, bar_fig, table_data
+    return (tidy_scatter(scatter_fig, 'Owned by, % of managers', f'Projected points, {horizon_txt}'),
+            ranked_bars(bar_fig), table_data)
 
 
 @callback(
@@ -13061,7 +13484,7 @@ def update_captain(position, team, max_price, min_minutes, mode, _n):
         bar_fig.add_trace(go.Bar(
             x=[("\u2605 " if rk == 1 else "") + nm for nm, rk in zip(top_20['web_name'], top_20['_rank'])],
             y=top_20[rank_col],
-            marker_color=[COLORS['success'] if v == 'H' else COLORS['info']
+            marker_color=[COLORS['primary'] if v == 'H' else MUTED_BAR
                           for v in top_20['next_venue']],
             marker_line=dict(color=[COLORS['primary'] if rk == 1 else 'rgba(0,0,0,0)'
                                     for rk in top_20['_rank']], width=2),
@@ -13116,7 +13539,9 @@ def update_captain(position, team, max_price, min_minutes, mode, _n):
         cols = [c for c in cols if c in filtered.columns]
         table_data = prepare_table_data(filtered.nlargest(50, '_order'), cols)
 
-        return bar_fig, ha_scatter, table_data, _scorer_odds_note()
+        return (ranked_bars(bar_fig),
+                tidy_scatter(ha_scatter, 'Points per game away', 'Points per game at home', 'Equal',
+                             lambda x, y: abs(y - x) + (x + y) / 4), table_data, _scorer_odds_note())
 
     except Exception as e:
         import traceback
@@ -13175,7 +13600,7 @@ def update_transfers(position, team, max_price, min_minutes, _visit=None):
     risers_fig.add_trace(go.Bar(
         x=risers['web_name'], y=risers['net_transfers_gw'],
         marker_color=COLORS['success'],
-        text=[f"+{int(x):,}" for x in risers['net_transfers_gw']],
+        text=[f"{int(x):,}" for x in risers['net_transfers_gw']],
         textposition='outside',
         hovertemplate='%{x}<br>Net In: +%{y:,.0f}<br>Price: %{customdata[0]:.1f}<br>Own: %{customdata[1]:.1f}%<extra></extra>',
         customdata=risers[['price', 'ownership']].values
@@ -13190,9 +13615,9 @@ def update_transfers(position, team, max_price, min_minutes, _visit=None):
     fallers_fig.add_trace(go.Bar(
         x=fallers['web_name'], y=fallers['net_transfers_gw'],
         marker_color=COLORS['danger'],
-        text=[f"{int(x):,}" for x in fallers['net_transfers_gw']],
+        text=[f"{abs(int(x)):,}" for x in fallers['net_transfers_gw']],
         textposition='outside',
-        hovertemplate='%{x}<br>Net Out: %{y:,.0f}<br>Price: %{customdata[0]:.1f}<br>Own: %{customdata[1]:.1f}%<extra></extra>',
+        hovertemplate='%{x}<br>Net out: %{y:,.0f}<br>Price: %{customdata[0]:.1f}<br>Own: %{customdata[1]:.1f}%<extra></extra>',
         customdata=fallers[['price', 'ownership']].values
     ))
     fallers_fig.update_layout(template='plotly_white', height=380, xaxis_tickangle=-45,
@@ -13235,7 +13660,9 @@ def update_transfers(position, team, max_price, min_minutes, _visit=None):
             f"international break is covered in full. Ownership at the deadline comes from each "
             f"player's FPL history (the owners FPL recorded that gameweek, over the managers "
             f"playing it); players without one use net transfers since the deadline.")
-    return risers_fig, fallers_fig, scatter_fig, table_data, note, []
+    return (ranked_bars(risers_fig), ranked_bars(fallers_fig),
+            tidy_scatter(scatter_fig, 'Net transfers this gameweek', 'Price change this season, £m',
+                         score=lambda x, y: abs(x)), table_data, note, [])
 
 
 # Price Status sorts by meaning, not alphabetically: rises first, then no
@@ -13334,7 +13761,7 @@ def _goals_vs_xg_line(team, stats, view):
 
 
 def _outlook_why(row, gw, fx, view, fmt, ratings, names, id_by_short, season_gx, odds):
-    """Tap/hover text for one Fixture Outlook cell: the number, then what
+    """Tap/hover text for one Fixture outlook cell: the number, then what
     drives it — the opponent's rating, this team's rating, the venue, the
     team's goals against its xG so far, and whether market odds are in."""
     tid, team = row['tid'], row['name']
@@ -13375,7 +13802,7 @@ def _outlook_why(row, gw, fx, view, fmt, ratings, names, id_by_short, season_gx,
 # --- FIXTURE OUTLOOK: modelled grid, not FDR integers ---
 @callback(
     [Output('fo-heatmap', 'figure'), Output('fo-table', 'children'),
-     Output('fo-why-store', 'data')],
+     Output('fo-why-store', 'data'), Output('fo-heatmap', 'style')],
     [Input('visit-fixture-outlook', 'data'), Input('fo-gws', 'value'),
      Input('fo-view', 'value'), Input('fo-sort', 'value'), Input('fo-basis', 'value')],
     prevent_initial_call=True
@@ -13387,7 +13814,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
     data = get_data()
     fixtures, teams_df = data.get('fixtures_data'), data.get('teams_df')
     if not fixtures or teams_df is None or teams_df.empty:
-        return blank, html.P("Data not loaded yet.", style={'color': COLORS['text_light']}), {}
+        return blank, html.P("Data not loaded yet.", style={'color': COLORS['text_light']}), {}, {}
 
     try:
         n_gws = max(1, min(38, int(n_gws or 6)))
@@ -13404,7 +13831,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
         ratings, odds = season_only_ratings(data), None
         if not ratings:
             return blank, html.P("Not enough matches this season to rate teams on xG alone yet.",
-                                 style={'color': COLORS['text_light']}), {}
+                                 style={'color': COLORS['text_light']}), {}, {}
 
     if view == 'defence':
         model = calculate_expected_clean_sheets(fixtures, teams_df, anchor_gw,
@@ -13412,7 +13839,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
                                                 xg_ledger=ledger, ratings=ratings)
         # fixtures: (gw, opp, venue, p_cs) — p_cs already a probability
         cell_fn = lambda v: v * 100
-        fmt, unit = '{:.0f}%', 'Clean sheet %'
+        fmt = '{:.0f}%'
         total_label, total_fmt = 'Expected CS', '{:.2f}'
         good_high = True
     else:
@@ -13422,7 +13849,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
         model = genv
         # fixtures: (gw, opp, venue, env_ratio) — convert ratio to goals
         cell_fn = None
-        fmt, unit = '{:.2f}', 'Expected goals'
+        fmt = '{:.2f}'
         total_label, total_fmt = 'Expected goals', '{:.2f}'
         good_high = True
 
@@ -13440,7 +13867,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
                   for (gw, *_rest) in (v.get('fixtures') or []) if gw})[:n_gws]
     if not gws:
         return blank, html.P("No upcoming fixtures in range.",
-                             style={'color': COLORS['text_light']}), {}
+                             style={'color': COLORS['text_light']}), {}, {}
 
     rows = []
     for tid, v in model.items():
@@ -13459,7 +13886,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
             'total': sum(vals), 'worst': min(vals), 'n': len(vals),
         })
     if not rows:
-        return blank, html.P("No fixtures to show.", style={'color': COLORS['text_light']}), {}
+        return blank, html.P("No fixtures to show.", style={'color': COLORS['text_light']}), {}, {}
 
     if sort_by == 'name':
         rows.sort(key=lambda r: r['name'])
@@ -13471,7 +13898,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
     # nothing is readable. The container scrolls instead.
     compact = len(gws) > 4
     cell_w = 74 if compact else 96
-    fig_w = 132 + cell_w * len(gws) + 96   # labels + cells + colourbar
+    size = {'minWidth': f'{112 + cell_w * len(gws)}px', 'maxWidth': f'{112 + 170 * len(gws)}px'}   # labels + cells
 
     z, text, hover = [], [], []
     why = {}      # "Team|GWn" -> full explanation, shown under the grid on tap
@@ -13504,23 +13931,18 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
     fig = go.Figure(go.Heatmap(
         z=z, x=[f"GW{g}" for g in gws], y=[r['name'] for r in rows],
         text=text, texttemplate='%{text}',
-        textfont={'size': 9 if compact else 11, 'family': FONT_FAMILY},
+        textfont={'size': 13, 'family': FONT_FAMILY},
         hovertext=hover, hoverinfo='text',
         hoverlabel=dict(align='left', font=dict(size=12, family=FONT_FAMILY)),
-        colorscale=[[0, '#dc3545'], [0.35, '#ff7043'], [0.55, '#ffc107'],
-                    [0.75, '#7dde9e'], [1, '#00ff87']],
-        showscale=True,
-        colorbar=dict(title=dict(text=unit, side='right'), thickness=12,
-                      len=0.75, tickfont={'size': 10}),
-        xgap=2, ygap=2))
+        colorscale=[[0, '#ec86a8'], [0.25, '#f5bccf'], [0.5, '#f7f3f8'],
+                    [0.75, '#a9e0c5'], [1, '#4cc58e']],
+        showscale=False, xgap=2, ygap=2))
     fig.update_layout(template='plotly_white',
-                      width=fig_w,
-                      height=max(360, 34 * len(rows) + 110),
-                      margin=dict(t=34, b=30, l=124, r=8),
+                      height=max(360, 40 * len(rows) + 40),
+                      margin=dict(t=34, b=6, l=108, r=4),
                       xaxis=dict(side='top', fixedrange=True,
-                                 tickfont={'size': 11}),
-                      yaxis=dict(autorange='reversed', fixedrange=True,
-                                 tickfont={'size': 11}),
+                                 tickfont={'size': 14}),
+                      yaxis=dict(autorange='reversed', fixedrange=True, tickfont={'size': 14}),
                       font=dict(family=FONT_FAMILY))
 
     table = _table(
@@ -13541,7 +13963,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
         style_cell=TABLE_STYLE_CELL, style_header=TABLE_STYLE_HEADER,
         style_data=TABLE_STYLE_DATA,
         style_data_conditional=[{'if': {'row_index': 'odd'}, 'backgroundColor': '#fafafa'}])
-    return fig, table, why
+    return fig, table, why, size
 
 
 @callback(
@@ -13550,7 +13972,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
     prevent_initial_call=True
 )
 def show_outlook_why(click, why):
-    """The reasons behind a tapped Fixture Outlook cell, in a panel under
+    """The reasons behind a tapped Fixture outlook cell, in a panel under
     the grid (readable on a phone, unlike a hover label). A redrawn grid
     (new view, window or sort) clears the panel."""
     if ctx.triggered_id != 'fo-heatmap' or not click or not why:
@@ -13571,7 +13993,7 @@ def show_outlook_why(click, why):
             'color': COLORS['text_light'] if indent else COLORS['text_dark'],
             'marginBottom': '6px' if i == 0 else '2px'}))
     return html.Div(body, style={'backgroundColor': '#f8f9fa', 'border': '1px solid #e0e0e0',
-                                 'borderRadius': '10px', 'padding': '12px 14px'})
+                                 'borderRadius': '6px', 'padding': '12px 14px'})
 
 
 # --- PROJECTIONS ---
@@ -13580,7 +14002,7 @@ def show_outlook_why(click, why):
 # rest of the app and the ones the Model Lab scores.
 PJ_HORIZON = 5
 PJ_PARTS = [('xp_appear', 'Playing'), ('xp_goals', 'Goals'), ('xp_assists', 'Assists'),
-            ('xp_cs', 'Clean sheet'), ('xp_defcon', 'DEFCON'), ('xp_saves', 'Saves'),
+            ('xp_cs', 'Clean sheet'), ('xp_defcon', 'Defcon'), ('xp_saves', 'Saves'),
             ('xp_bonus', 'Bonus'), ('xp_gc', 'Conceded')]
 
 
@@ -13667,7 +14089,7 @@ def _pj_columns(view, gws):
                 + [num(f'FPL xP GW{gws[0]}', 'ep'), num(f'vs FPL GW{gws[0]}', 'diff', '+.1f'),
                    {'name': 'Fixtures', 'id': 'fixtures'}] + tail)
     return (head + [{'name': 'Fixture', 'id': 'fixture'}, num('Projected', 'proj'), num('FPL xP', 'ep'),
-                    num('vs FPL', 'diff', '+.1f'), num('Mins', 'mins', '.0f'), num('Start %', 'start', '.0f')]
+                    num('v FPL', 'diff', '+.1f'), num('Mins', 'mins', '.0f'), num('Start %', 'start', '.0f')]
             + [num(label, c) for c, label in PJ_PARTS] + [num('10+ pts %', 'p10', '.0f')] + tail)
 
 
@@ -13753,7 +14175,7 @@ def render_projections(visit, view, position, team, max_price, search, max_own=N
     else:
         title = f"Gameweek {gws[0]}"
         sub = ("Projected points and where they come from. The eight parts from Playing to Conceded add up to "
-               "the projection. vs FPL is the model minus FPL's own xP.")
+               "the projection. v FPL is the model minus FPL's own xP.")
     parts = []
     dl = _uk_when((data.get('next_gw') or {}).get('deadline_time'))
     if dl:
@@ -13958,7 +14380,7 @@ def render_lab_scoreboard(page, chosen):
     fig.add_trace(go.Bar(name='Model', x=x, y=[g['rmse_model'] for g in per], marker_color=COLORS['primary'],
                          text=[f"{g['rmse_model']:.2f}" for g in per], textposition='outside',
                          hovertemplate='%{x}<br>Model: %{y:.2f} pts<extra></extra>'))
-    fig.add_trace(go.Bar(name='FPL xP', x=x, y=[g['rmse_fpl'] for g in per], marker_color='#00a5b5',
+    fig.add_trace(go.Bar(name='FPL xP', x=x, y=[g['rmse_fpl'] for g in per], marker_color=MUTED_BAR,
                          text=[f"{g['rmse_fpl']:.2f}" for g in per], textposition='outside',
                          hovertemplate='%{x}<br>FPL xP: %{y:.2f} pts<extra></extra>'))
     top = max(max(g['rmse_model'], g['rmse_fpl']) for g in per)
@@ -14102,7 +14524,7 @@ CHIP_LABELS = {'bboost': 'Bench Boost', '3xc': 'Triple Captain', 'freehit': 'Fre
 
 def week_chip(team_id):
     """{'chip' (played this week, or None), 'why', 'squad', 'xi'} from the
-    Chip Planner's own picks; squad/xi only for a Wildcard or Free Hit."""
+    Chip planner's own picks; squad/xi only for a Wildcard or Free Hit."""
     got = analyse_chip_windows(1, team_id, 10, None, plans_only=True)
     if not isinstance(got, dict) or not got['plans']:
         return {'chip': None, 'why': "No chip advice available.", 'squad': None, 'xi': None}
@@ -14342,6 +14764,87 @@ def advice_record(team_id, store):
     ], style=CARD_STYLE)
 
 
+_WEEK_CACHE = {}                 # {key: (time, team, (plan, chip, line-up), league position)}
+_WEEK_JOBS = {}                  # {key: start time} being worked out in the background for Home
+_WEEK_LOCK = threading.Lock()
+WEEK_CACHE_SECS = 1800
+
+
+def _week_key(team_id, settings):
+    return json.dumps([int(team_id), list(settings), _pending_for(team_id), DATA.get('next_gw_num'),
+                       DATA.get('last_refresh'), bool(DATA.get('heavy_loaded'))], default=str)
+
+
+def week_decisions(data, team_id, settings):
+    """(plan, chip, line-up) for the coming gameweek, or an error string. This
+    Week and Home both show this, so they can't disagree."""
+    q = solve_plan(data, team_id, *settings)
+    if isinstance(q, str):
+        return q
+    chip = week_chip(int(team_id))
+    pts = q['proj'][q['gws'][0]].to_dict()
+    line = week_lineup(chip['xi'] or chip['squad'] or q['plan']['weeks'][0]['squad'], pts, q['info'], q['rivals'],
+                       xi=chip['xi'])
+    return q, chip, line
+
+
+def _save_week(key, team_id, got, place):
+    with _WEEK_LOCK:
+        _WEEK_CACHE[key] = (time.time(), int(team_id), got, place)
+        for k in sorted(_WEEK_CACHE, key=lambda k: _WEEK_CACHE[k][0])[:-3]:      # keep the last three
+            del _WEEK_CACHE[k]
+
+
+def league_position(data, league_id, team_id):
+    """Where you stand in a mini-league: {'name', 'me', 'above' [nearest
+    first], 'below' [nearest first], 'rows', 'left'}, or None."""
+    try:
+        name, entries = fetch_league_standings(int(league_id))
+    except (TypeError, ValueError):
+        return None
+    entries = sorted(entries or [], key=lambda e: -(e.get('total') or 0))
+    k = next((i for i, e in enumerate(entries) if int(e['entry']) == int(team_id)), None)
+    if k is None:
+        return None
+    me = entries[k]
+    keep = sorted({0, *range(max(k - 2, 0), min(k + 3, len(entries)))})
+    rows = [{**entries[i], 'place': 1 + sum((e.get('total') or 0) > (entries[i].get('total') or 0) for e in entries),
+             'gap': (entries[i].get('total') or 0) - (me.get('total') or 0), 'you': i == k} for i in keep]
+    return {'name': name, 'rows': rows, 'me': next(r for r in rows if r['you']),
+            'above': [r for r in reversed(rows) if r['gap'] > 0], 'below': [r for r in rows if r['gap'] < 0],
+            'left': max(38 - int((data.get('current_gw') or {}).get('id') or 38), 0)}
+
+
+def start_week_job(key, team_id, league_id, settings):
+    """Work the week out in the background, so opening Home never holds up
+    the rest of the app."""
+    with _WEEK_LOCK:
+        if time.time() - _WEEK_JOBS.get(key, 0) < 180:
+            return
+        _WEEK_JOBS[key] = time.time()
+    pending = getattr(_PENDING_TLS, 'value', None)
+
+    def run():
+        _PENDING_TLS.value = pending
+        try:
+            data, place = get_data(), None
+            try:
+                place = league_position(data, league_id, team_id) if league_id else None
+            except Exception as e:
+                print(f"  Home: league position is unavailable (non-fatal): {e}")
+            try:
+                got = week_decisions(data, team_id, settings)
+            except Exception as e:
+                print(f"  Home: this week's plan is unavailable (non-fatal): {e}")
+                got = "This week's plan couldn't be worked out. Home tries again in a couple of minutes."
+            _save_week(key, team_id, got, place)
+        finally:
+            _PENDING_TLS.value = None
+            with _WEEK_LOCK:
+                _WEEK_JOBS.pop(key, None)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def week_sheet(team_id, settings, store):
     """(the page, the entry to save or None)."""
     say = lambda t: (html.Div(html.P(t, style={'margin': 0, 'fontWeight': '600'}), style=CARD_STYLE), None)
@@ -14353,10 +14856,12 @@ def week_sheet(team_id, settings, store):
         return say(f"The GW{nxt.get('id')} deadline has passed. New instructions are ready once FPL opens the next "
                    "gameweek, usually within the hour.")
     try:
-        q = solve_plan(data, team_id, *settings)
-        if isinstance(q, str):
-            return say(q)
-        chip = week_chip(int(team_id))
+        got = week_decisions(data, team_id, settings)
+        if isinstance(got, str):
+            return say(got)
+        q, chip, line = got
+        _save_week(_week_key(team_id, settings), team_id, got,
+                   league_position(data, settings[4], team_id) if settings[4] else None)
         prev = load_advice(team_id, store).get(q['gws'][0])
         entry = advice_entry(data, team_id, q, chip, prev)
     except Exception as e:
@@ -14367,8 +14872,6 @@ def week_sheet(team_id, settings, store):
     gw, now, info, rivals = q['gws'][0], q['plan']['weeks'][0], q['info'], q['rivals']
     pts, name = q['proj'][gw].to_dict(), info['web_name'].to_dict()
     span = f"GW{q['gws'][0]}–{q['gws'][-1]}" if len(q['gws']) > 1 else f"GW{gw}"
-    squad = chip['squad'] or now['squad']
-    line = week_lineup(chip['xi'] or squad, pts, info, rivals, xi=chip['xi'])
     items = []
 
     def item(k, t, *body):
@@ -14382,7 +14885,7 @@ def week_sheet(team_id, settings, store):
                                                  for o, i in done) + ".")] if done else []
     if chip['squad'] or chip['xi']:
         item("Transfer", f"None: play your {CHIP_LABELS[chip['chip']]}",
-             html.P("The team below is the one it builds. Prices and positions are on the Chip Planner."), *done_p)
+             html.P("The team below is the one it builds. Prices and positions are on the Chip planner."), *done_p)
     elif now['in']:
         pairs = q['pairs'](now)
         item("Transfer", [html.Div(f"Sell {name[o]}, buy {name[i]}") for o, i in pairs],
@@ -14496,7 +14999,7 @@ def check_price_alerts(n_clicks, team_id):
                 {'name': 'Pos', 'id': 'position'},
                 {'name': 'Price', 'id': 'price', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                 {'name': extra_name, 'id': extra_col, 'type': 'numeric', 'format': {'specifier': '.0f'}},
-                {'name': 'Proj Next 5', 'id': 'proj_pts_5', 'type': 'numeric', 'format': {'specifier': '.1f'}},
+                {'name': 'Next 5 proj', 'id': 'proj_pts_5', 'type': 'numeric', 'format': {'specifier': '.1f'}},
                 {'name': 'Own \u0394', 'id': 'own_delta_dl', 'type': 'numeric', 'format': {'specifier': '+.1f'}},
             ],
             style_cell=TABLE_STYLE_CELL, style_header=TABLE_STYLE_HEADER, style_data=TABLE_STYLE_DATA,
@@ -14611,15 +15114,15 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
 
         obj_col = objective if objective in result.columns else 'ppg'
         obj_labels = {
-            'ppg': 'Points Per Game',
+            'ppg': 'Points per game',
             'form': 'Form',
             'expected_goal_involvements': 'xGI',
-            'total_points': 'Total Points',
-            'blended': 'Blended Score',
-            'proj_pts_next': 'Projected Points (next GW)',
-            'proj_pts_5': 'Projected Points (next 5 GWs)',
-            'proj_pts_8': 'Projected Points (next 8 GWs)',
-            'chip_weighted': 'Chip-Weighted Projection',
+            'total_points': 'Total points',
+            'blended': 'Blended score',
+            'proj_pts_next': 'Projected points (next GW)',
+            'proj_pts_5': 'Projected points (next 5 GWs)',
+            'proj_pts_8': 'Projected points (next 8 GWs)',
+            'chip_weighted': 'Projection, weighted to your chip week',
         }
         obj_label = obj_labels.get(objective, objective)
         short_label = {
@@ -14636,24 +15139,13 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
 
         # Summary cards
         summary = html.Div([
-            html.Div([build_stat_card("Total Cost", f"£{total_cost:.1f}m", f"£{remaining:.1f}m remaining")],
-                     className='tp-field'),
-            html.Div([build_stat_card(obj_label, f"{total_score:,.0f}", "Combined squad total")],
-                     className='tp-field'),
-            html.Div([build_stat_card("Clubs Used", str(teams_used), "Max 3 players per club")],
-                     className='tp-field'),
-            html.Div([build_stat_card("Squad Size", "15", "2 GKP | 5 DEF | 5 MID | 3 FWD")],
-                     className='tp-field'),
-        ], style={'display': 'flex', 'flexWrap': 'wrap', 'margin': '0 -10px 24px -10px'})
+            build_stat_card("Total cost", f"£{total_cost:.1f}m", f"£{remaining:.1f}m left"),
+            build_stat_card(obj_label, f"{total_score:,.0f}", "All 15 players added up"),
+            build_stat_card("Clubs used", str(teams_used), "At most 3 players from each"),
+        ], className='sq-facts sq-sum')
 
         # Squad cards by position
         pos_order = ['GKP', 'DEF', 'MID', 'FWD']
-        pos_colors = {
-            'GKP': '#e5a823',
-            'DEF': COLORS['primary'],
-            'MID': COLORS['accent'],
-            'FWD': COLORS['info'],
-        }
 
         pos_cards = []
         for pos in pos_order:
@@ -14670,13 +15162,6 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
                 rows.append(html.Div([
                     html.Div([
                         html.Div([
-                            html.Span(pos, style={
-                                'backgroundColor': pos_colors[pos],
-                                'color': 'white' if pos != 'GKP' else COLORS['primary'],
-                                'padding': '2px 8px', 'borderRadius': '4px',
-                                'fontSize': '11px', 'fontWeight': '700', 'marginRight': '8px',
-                                'flexShrink': '0'
-                            }),
                             html.Span(p['web_name'], className='sq-name',
                                       style={'fontWeight': '600', 'fontSize': '15px',
                                              'color': COLORS['text_dark']}),
@@ -14696,17 +15181,17 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
                     ], className='sq-row-right'),
                 ], className='sq-row'))
             pos_cards.append(html.Div([
-                html.H4(f"{pos}  ({len(pos_df)})",
-                        style={'color': pos_colors[pos], 'marginBottom': '8px', 'fontWeight': '700'}),
+                html.H4({'GKP': 'Goalkeepers', 'DEF': 'Defenders', 'MID': 'Midfielders', 'FWD': 'Forwards'}[pos],
+                        style={'color': COLORS['primary'], 'marginBottom': '8px', 'fontWeight': '700'}),
                 html.Div(rows)
             ], className='sq-pos-card', style=CARD_STYLE))
 
         squad_display = html.Div([
             html.Div([
-                html.H3("Optimal Squad", style={'color': COLORS['primary'], 'margin': '0 0 4px 0'}),
+                html.H3("Your squad", style={'color': COLORS['primary'], 'margin': '0 0 4px 0'}),
                 html.P(f"Optimised for: {obj_label}", style={'color': COLORS['text_light']})
             ], style={'marginBottom': '20px'}),
-            html.Div(pos_cards, style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '16px'})
+            html.Div(pos_cards, className='sq-cols')
         ])
 
         # Score breakdown bar chart
@@ -14714,41 +15199,15 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
             pos_order=result['position'].map({'GKP': 0, 'DEF': 1, 'MID': 2, 'FWD': 3})
         ).sort_values(['pos_order', obj_col], ascending=[True, False])
 
-        bar_fig = px.bar(
-            result_plot, x='web_name', y=obj_col, color='position',
-            text=result_plot[obj_col].round(1),
-            hover_data=['team_name', 'price', 'ppg', 'form'],
-            color_discrete_map={
-                'GKP': '#e5a823', 'DEF': COLORS['primary'],
-                'MID': COLORS['accent'], 'FWD': COLORS['info']
-            }
-        )
-        bar_fig.update_traces(textposition='outside')
-        bar_fig.update_layout(
-            template='plotly_white', height=420,
-            xaxis_tickangle=-45, xaxis_title='',
-            yaxis_title=obj_label,
-            yaxis=dict(range=[0, result_plot[obj_col].max() * 1.22]),
-            font=dict(family=FONT_FAMILY),
-            legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='center', x=0.5)
-        )
-
-        # Club distribution chart
-        club_counts = result['team_name'].value_counts().reset_index()
-        club_counts.columns = ['team_name', 'count']
-        club_fig = px.bar(
-            club_counts, x='team_name', y='count',
-            color='count', text='count',
-            color_continuous_scale=['#c8e6c9', COLORS['primary']]
-        )
-        club_fig.update_traces(textposition='outside')
-        club_fig.update_layout(
-            template='plotly_white', height=320,
-            xaxis_tickangle=-45, xaxis_title='', yaxis_title='Players Selected',
-            yaxis=dict(range=[0, club_counts['count'].max() + 0.8]),
-            coloraxis_showscale=False, showlegend=False,
-            font=dict(family=FONT_FAMILY)
-        )
+        bar_fig = ranked_bars(go.Figure(go.Bar(
+            x=result_plot['web_name'], y=result_plot[obj_col], text=result_plot[obj_col].round(1),
+            marker_color=[COLORS['primary'] if p in ('DEF', 'FWD') else MUTED_BAR for p in result_plot['position']],
+            customdata=result_plot[['team_name', 'price', 'position']].values,
+            hovertemplate='%{x}, %{customdata[2]}<br>%{customdata[0]}, £%{customdata[1]:.1f}m<br>%{y:.1f}<extra></extra>')))
+        club_counts = result['team_name'].value_counts()
+        club_fig = ranked_bars(go.Figure(go.Bar(
+            x=list(club_counts.index), y=list(club_counts), text=[str(v) for v in club_counts],
+            marker_color=COLORS['primary'], hovertemplate='%{x}: %{y}<extra></extra>')))
 
         # Full table
         table_cols_config = [
@@ -14776,7 +15235,7 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
         )
 
         full_table = html.Div([
-            html.H4("Full Squad Details", className='card-h'),
+            html.H4("Full details", className='card-h'),
             _table(
                 data=table_data,
                 columns=table_cols_config,
@@ -14802,13 +15261,13 @@ def build_squad(n_clicks, budget, objective, must_include, must_exclude, chip_gw
             summary,
             squad_display,
             html.Div([
-                html.H3("Score Breakdown", className='card-h'),
-                html.P(f"Each player's {obj_label} contribution to the squad total.", className='card-p'),
+                html.H3("Where the points come from", className='card-h'),
+                html.P("What each player adds to the total.", className='card-p'),
                 dcc.Graph(figure=bar_fig, config={'displayModeBar': False})
             ], style=CARD_STYLE),
             html.Div([
-                html.H3("Club Distribution", className='card-h'),
-                html.P("Players selected per club (max 3 enforced by solver).", className='card-p'),
+                html.H3("Players per club", className='card-h'),
+                html.P("FPL allows three from each.", className='card-p'),
                 dcc.Graph(figure=club_fig, config={'displayModeBar': False})
             ], style=CARD_STYLE),
             full_table,
@@ -14953,21 +15412,21 @@ def load_my_squad(n_clicks, team_id, plan=None):
                         style={'color': COLORS['primary'], 'margin': '0 0 4px 0', 'fontSize': '22px'}),
                 html.P(f"{mgr_name}{chip_str}",
                        style={'color': COLORS['text_light'], 'margin': '0', 'fontSize': '14px'}),
-            ], style={'flex': '2'}),
-            *[
+            ]),
+            html.Div([
                 html.Div([
-                    html.Span(label, style={'color': COLORS['text_light'], 'fontSize': '12px', 'display': 'block'}),
+                    html.Span(label, style={'color': COLORS['text_light'], 'fontSize': '14px', 'display': 'block'}),
                     html.Span(value, style={'color': color, 'fontSize': '22px', 'fontWeight': '700'}),
-                ], style={'flex': '1', 'textAlign': 'center'})
+                ])
                 for label, value, color in [
-                    ("GW Points",    f"{gw_pts}" + (f" (-{transfer_cost})" if transfer_cost else ''), COLORS['primary']),
-                    ("Overall Rank", rank_str,                 COLORS['primary']),
-                    ("Team Value",   f"£{team_value_m:.1f}m", COLORS['primary']),
-                    ("In the Bank",  f"£{bank_m:.1f}m",       COLORS['success_text']),
-                    ("Total Points", f"{total_pts}",           COLORS['primary']),
+                    ("GW points",    f"{gw_pts}" + (f" (-{transfer_cost})" if transfer_cost else ''), COLORS['primary']),
+                    ("Overall rank", rank_str,                 COLORS['primary']),
+                    ("Team value",   f"£{team_value_m:.1f}m", COLORS['primary']),
+                    ("In the bank",  f"£{bank_m:.1f}m",       COLORS['success_text']),
+                    ("Total points", f"{total_pts}",           COLORS['primary']),
                 ]
-            ]
-        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'center', 'gap': '20px'}),
+            ], className='sq-facts'),
+        ], className='sq-head'),
     ], style=CARD_STYLE)
 
     # --- Squad table builder ---
@@ -15004,19 +15463,19 @@ def load_my_squad(n_clicks, team_id, plan=None):
             if _mv:
                 bgw_cell.append(html.Span(f"SELL \u2192 {_mv['in_name']}", style={
                     'backgroundColor': COLORS['danger'], 'color': 'white',
-                    'padding': '2px 8px', 'borderRadius': '10px', 'display': 'inline-block',
+                    'padding': '2px 8px', 'borderRadius': '6px', 'display': 'inline-block',
                     'fontSize': '11px', 'fontWeight': '700', 'marginRight': '4px', 'whiteSpace': 'nowrap'
                 }))
             if 'BGW' in bgw_dgw:
                 bgw_cell.append(html.Span('BGW', style={
                     'backgroundColor': '#d0d0d0', 'color': '#555',
-                    'padding': '2px 6px', 'borderRadius': '10px',
+                    'padding': '2px 6px', 'borderRadius': '6px',
                     'fontSize': '11px', 'fontWeight': '600', 'marginRight': '4px'
                 }))
             if 'DGW' in bgw_dgw:
                 bgw_cell.append(html.Span('DGW', style={
                     'backgroundColor': COLORS['success'], 'color': COLORS['primary'],
-                    'padding': '2px 6px', 'borderRadius': '10px',
+                    'padding': '2px 6px', 'borderRadius': '6px',
                     'fontSize': '11px', 'fontWeight': '600', 'marginRight': '4px'
                 }))
 
@@ -15067,8 +15526,8 @@ def load_my_squad(n_clicks, team_id, plan=None):
 
         header = html.Tr([
             html.Th(col, style={**TABLE_STYLE_HEADER, 'padding': '10px 12px'})
-            for col in ['Pos', 'Player', 'Club', 'Selling Price', 'Form',
-                        'Avg FDR', 'Next 5 Fixtures', 'Status', 'Flags']
+            for col in ['Pos', 'Player', 'Club', 'Selling price', 'Form',
+                        'Avg FDR', 'Next 5 fixtures', 'Status', 'Flags']
         ])
 
         return html.Div([
@@ -15082,7 +15541,7 @@ def load_my_squad(n_clicks, team_id, plan=None):
         ], style=CARD_STYLE)
 
     starters_section = build_squad_section(
-        f"Starting XI as of: GW{gw_num}",
+        f"Starting XI, GW{gw_num}",
         squad_df[squad_df['pick_position'] <= 11]
     )
     bench_section = build_squad_section(
@@ -15110,10 +15569,10 @@ def load_my_squad(n_clicks, team_id, plan=None):
             ], style={'marginBottom': '8px'}))
 
         injury_section = html.Div([
-            html.H4("Fitness Concerns",
+            html.H4("Fitness concerns",
                     style={'color': COLORS['danger_text'], 'marginBottom': '12px'}),
             html.Div(items)
-        ], style={**CARD_STYLE, 'borderLeft': f'4px solid {COLORS["danger"]}'})
+        ], style=CARD_STYLE)
 
     # --- Lineup advisor: optimal XI vs your picks + projected bench order ---
     lineup_section = html.Div()
@@ -15153,7 +15612,7 @@ def load_my_squad(n_clicks, team_id, plan=None):
                 ], className='lineup-list',
                    style={'color': COLORS['text_dark'], 'paddingLeft': '22px', 'margin': '0 0 6px 0'}))
             else:
-                advice.append(html.P("\u2713 Your XI already matches the projected-optimal lineup.",
+                advice.append(html.P("\u2713 Your XI is already the best one.",
                                      style={'color': COLORS['success_text'], 'fontWeight': '600',
                                             'marginBottom': '6px'}))
             advice.append(html.P([html.Strong("Recommended bench order: "),
@@ -15164,7 +15623,7 @@ def load_my_squad(n_clicks, team_id, plan=None):
                                  "projection x start-security first (bench GK is fixed in slot 1).",
                                  style={'color': COLORS['text_light'], 'fontSize': '13px'}))
             lineup_section = html.Div([
-                html.H3("Lineup Advisor", className='card-h'),
+                html.H3("Best line-up", className='card-h'),
                 *advice
             ], style=CARD_STYLE)
     except Exception as _e:
@@ -15188,7 +15647,7 @@ def load_my_squad(n_clicks, team_id, plan=None):
         transfers_section = html.Div([
             html.H3("This week's transfer", className='card-h'),
             html.Div(body + ([html.P(f"Costs {HIT_COST * hits} points.")] if hits else [])),
-            html.P("The same plan as the This Week and Transfer Planner pages.", className='tpn-sub'),
+            html.P("The same plan as the This week and Transfer planner pages.", className='tpn-sub'),
         ], style=CARD_STYLE)
 
     return html.Div([
@@ -15404,7 +15863,7 @@ def planner_projections(data, gws, extra_ids=()):
 def solve_plan(data, team_id, ft_choice='auto', n_gws=5, max_hits=1, mode='auto', league_id=None, keep_ids=(),
                avoid_ids=()):
     """The transfer plan, worked out once for every page that shows it (This
-    Week, Transfer Planner, My Squad), so they can't disagree. mode: 'auto'
+    Week, Transfer planner, My squad), so they can't disagree. mode: 'auto'
     goes by your position in the league (most points without one). Returns an
     error string or a dict with the squad, projections, plan and rivals."""
     loaded = _load_entry_squad(team_id, data)
@@ -15793,7 +16252,7 @@ def pt_in_options(out_id, squad):
 )
 def pt_update(_add, _dels, _clear, captain, _applies, _tp_add, out_id, in_id, pending, squad, squad_tid, tp_tid,
               tp_out, tp_in, tp_squad):
-    """One change to this week's transfers, from My Squad or the Transfer
+    """One change to this week's transfers, from My squad or the Transfer
     Planner; the message and cleared boxes go back to the page it came from."""
     trig = ctx.triggered_id
     if not trig or (isinstance(trig, dict) and not (ctx.triggered[0].get('value'))):
@@ -15906,12 +16365,6 @@ def _pt_list(pending, team_id, at):
     ], style={'marginTop': '12px'})
 
 
-# --- Pages that load your team, with your pending transfers applied ---
-# The Transfer Planner's settings, in solve_plan's order: every page showing
-# the plan uses them, so it's the same plan everywhere
-PLAN_SETTINGS = [State('tp-ft', 'value'), State('tp-plan-gws', 'value'), State('tp-max-hits', 'value'),
-                 State('tp-mode', 'value'), State('tp-league', 'value'), State('tp-keep', 'value'),
-                 State('tp-avoid', 'value')]
 
 
 @callback(
@@ -15968,7 +16421,7 @@ def load_my_squad_view(n_clicks, _ts, team_id, *settings):
         try:
             plan = solve_plan(get_data(), team_id, *settings)
         except Exception as e:
-            print(f"  My Squad: plan unavailable (non-fatal): {e}")
+            print(f"  My squad: plan unavailable (non-fatal): {e}")
     out = load_my_squad(n_clicks, team_id, plan)
     note = pending_note_for(team_id)
     return html.Div([note, out]) if note else out
@@ -16007,8 +16460,8 @@ def run_transfer_plan_view(n_clicks, _ts, team_id, free_transfers, n_gws, max_hi
 # Every box only feeds its page when a button is pressed, so filling them
 # in never sets anything off.
 TEAM_ID_INPUTS = ['squad-team-id-input', 'tp-team-id', 'cp-team-id', 'dd-team-id', 'pa-team-id', 'rv-my-id',
-                  'mr-team-id']
-LEAGUE_ID_INPUTS = ['dd-league-id', 'tp-league']      # (Rivals and Chip Planner can look at any league)
+                  'mr-team-id', 'home-team-id']
+LEAGUE_ID_INPUTS = ['dd-league-id', 'tp-league', 'home-league-id']      # (Rivals and Chip planner can look at any league)
 _ID_SYNC_JS = """
     function() {
         var args = Array.prototype.slice.call(arguments);
@@ -16436,7 +16889,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id, plans_only=False
         r = p['wc_pick']
         p['wc_bb'] = r if (r and r.get('bb_week') and p['bb'][0] and p['bb'][0]['gw'] == r['bb_week']) else None
 
-    if plans_only:          # the This Week page wants the picks, not the page
+    if plans_only:          # the This week page wants the picks, not the page
         return {'first': first_gw, 'plans': plans}
 
     def dgw_hint(p, key, best):
@@ -16648,7 +17101,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id, plans_only=False
                 html.Div(("Already played in this set." + (" You get it back for the second set." if back else ""))
                          if wc['used'] else
                          "Not modelled here. Worth it when your squad needs four or more transfers; the "
-                         "Transfer Planner shows how many moves are worth making.", className='cp-why'),
+                         "Transfer planner shows how many moves are worth making.", className='cp-why'),
                 html.Div(f"Use by GW{wc['hi']} or it's lost." if (not wc['used'] and first_gw <= wc['hi'] < 38)
                          else None, className='cp-meta'),
             ], className='cp-card' + (' done' if wc['used'] else '')))
@@ -16784,10 +17237,7 @@ def analyse_chip_windows(n_clicks, team_id, horizon, league_id, plans_only=False
                            className='lab-card-head'),
                   alerts, *sections, *clash_notes], style=CARD_STYLE),
         html.Div([html.Div([html.Div([html.H3("Chip value by gameweek"),
-                                      html.P("Points each chip is worth in each week; the best week is shaded, and a line marks "
-                                             "where the second set of chips starts. "
-                                             "Triple Captain shows the pick's projection, Free Hit the gain over "
-                                             "a typical week.")])], className='lab-card-head'),
+                                      html.P("What each chip is worth each week, best week shaded. The line marks where your second set starts.")])], className='lab-card-head'),
                   tl, *folds], style=CARD_STYLE),
     ])
 
@@ -16929,7 +17379,7 @@ def league_game_plan(entries, snapshots, my_id, my_snapshot, dfa, name_map, next
         columns=[{'name': '', 'id': 'pick'}, {'name': 'Captain', 'id': 'player'},
                  {'name': 'Proj', 'id': 'proj', 'type': 'numeric'},
                  {'name': 'Own', 'id': 'owners'},
-                 {'name': 'Likely C', 'id': 'capped'},
+                 {'name': 'Likely captain', 'id': 'capped'},
                  {'name': 'Gain per 10', 'id': 'swing', 'type': 'numeric'}],
         style_cell=TABLE_STYLE_CELL, style_header=TABLE_STYLE_HEADER, style_data=TABLE_STYLE_DATA,
         style_table={'overflowX': 'auto'})
@@ -16963,7 +17413,7 @@ def league_game_plan(entries, snapshots, my_id, my_snapshot, dfa, name_map, next
         ]
     target_names = ', '.join(names.get(t, str(t)) for t in targets)
     return html.Div([
-        html.H3(f"Your League Game Plan \u2014 GW{next_gw}", style={'color': COLORS['primary'],
+        html.H3(f"Your plan for GW{next_gw}", style={'color': COLORS['primary'],
                                                                  'marginBottom': '8px'}),
         html.P(situation, style={'color': COLORS['text_dark'], 'fontSize': '15px', 'marginBottom': '6px'}),
         html.P(f"Measured against: {target_names}.", style={'color': COLORS['text_light'],
@@ -16971,7 +17421,7 @@ def league_game_plan(entries, snapshots, my_id, my_snapshot, dfa, name_map, next
         html.H4("Captain", style={'color': COLORS['primary'], 'marginBottom': '6px'}),
         html.P(cap_line, style={'color': COLORS['text_dark'], 'fontWeight': '600', 'marginBottom': '10px'}),
         cap_table,
-        html.P(f"Own / Likely C: how many of the {n_t} {who} own him / are likely to captain him. "
+        html.P(f"Own and likely captain: how many of the {n_t} {who} own him / are likely to captain him. "
                "Rivals' captains are a guess (last week's captain if still close to their best option, "
                "otherwise their best-projected player); their picks for next week stay hidden until "
                "the deadline. 'Gain per 10' is how far you'd move on them, on average, for every 10 "
@@ -16980,7 +17430,7 @@ def league_game_plan(entries, snapshots, my_id, my_snapshot, dfa, name_map, next
         html.H4("Transfers", style={'color': COLORS['primary'], 'margin': '18px 0 6px 0'}),
         html.P("Rival ownership never changes a player's expected points \u2014 it changes the risk. "
                "Use these to break ties between transfers that project close together (the "
-               "Transfer Planner finds those).",
+               "Transfer planner finds those).",
                style={'color': COLORS['text_light'], 'fontSize': '13px', 'marginBottom': '10px'}),
         html.Div(lists, style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '20px'}),
     ], style=CARD_STYLE)
@@ -16989,7 +17439,7 @@ def league_game_plan(entries, snapshots, my_id, my_snapshot, dfa, name_map, next
 def _rv_list_card(title, subtitle, items, accent):
     return html.Div([
         html.H4(title, style={'color': COLORS['primary'], 'marginBottom': '4px',
-                              'borderLeft': f'4px solid {accent}', 'paddingLeft': '10px'}),
+                              'borderTop': f'3px solid {accent}', 'paddingTop': '10px'}),
         html.P(subtitle, style={'color': COLORS['text_light'], 'fontSize': '13px', 'marginBottom': '12px'}),
         html.Ul([
             html.Li(item, style={'marginBottom': '6px', 'fontSize': '14px', 'color': COLORS['text_dark']})
@@ -17117,11 +17567,11 @@ def load_rivals(n_clicks, league_id, my_id):
             {'name': 'Rank', 'id': 'rank'},
             {'name': 'Manager', 'id': 'player_name'},
             {'name': 'Team', 'id': 'entry_name'},
-            {'name': 'GW Pts', 'id': 'event_total', 'type': 'numeric'},
+            {'name': 'GW pts', 'id': 'event_total', 'type': 'numeric'},
             {'name': 'Total', 'id': 'total', 'type': 'numeric'},
-            {'name': f'GW{gw_num} Captain', 'id': 'captain'},
-            {'name': 'Chips Used', 'id': 'chips'},
-            {'name': 'Team Value', 'id': 'value'},
+            {'name': f'GW{gw_num} captain', 'id': 'captain'},
+            {'name': 'Chips used', 'id': 'chips'},
+            {'name': 'Team value', 'id': 'value'},
             {'name': 'Bank', 'id': 'bank'},
         ],
         style_cell=TABLE_STYLE_CELL, style_header=TABLE_STYLE_HEADER, style_data=TABLE_STYLE_DATA,
@@ -17159,7 +17609,7 @@ def load_rivals(n_clicks, league_id, my_id):
         versus_section = html.Div([
             _rv_list_card("Threats", "They own, you don't \u2014 every point scores against you",
                           [_fmt(pid) for pid in threats], COLORS['danger']),
-            _rv_list_card("Your Leverage", "You own, no rival does \u2014 your rank-movers",
+            _rv_list_card("Your leverage", "You own, no rival does \u2014 your rank-movers",
                           [_fmt(pid, with_owners=False) for pid in leverage], COLORS['success']),
             _rv_list_card("Shared (cancels out)", "Owned by you and rivals \u2014 moves nothing between you",
                           [_fmt(pid) for pid in shared], COLORS['info']),
@@ -17200,11 +17650,11 @@ def load_rivals(n_clicks, league_id, my_id):
         data=eo_rows,
         columns=[
             {'name': 'Player', 'id': 'player'},
-            {'name': 'Rival Owners', 'id': 'owners'},
+            {'name': 'Rival owners', 'id': 'owners'},
             {'name': 'League EO%', 'id': 'league_eo', 'type': 'numeric'},
-            {'name': 'Global Own%', 'id': 'global_own', 'type': 'numeric'},
-            {'name': 'Proj Pts', 'id': 'proj', 'type': 'numeric'},
-            {'name': 'You Own', 'id': 'mine'},
+            {'name': 'Overall own%', 'id': 'global_own', 'type': 'numeric'},
+            {'name': 'Projected', 'id': 'proj', 'type': 'numeric'},
+            {'name': 'You own', 'id': 'mine'},
         ],
         sort_action='native', page_size=25,
         style_cell=TABLE_STYLE_CELL, style_header=TABLE_STYLE_HEADER, style_data=TABLE_STYLE_DATA,
@@ -17235,24 +17685,18 @@ def load_rivals(n_clicks, league_id, my_id):
         versus_section,
 
         html.Div([
-            html.H4("Chip Availability in This League",
+            html.H4("Chips left in this league",
                     style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-            html.P(["Global chip usage tells you nothing about your rank \u2014 a mini-league is "
-                    "scored in gaps. What matters is whether the people around you can ",
-                    html.Strong("answer"), " your chip. A rival who has already spent his Free Hit "
-                    "is defenceless in a blank, so yours becomes a swing rather than a "
-                    "like-for-like trade. Windows come from the game's own chip calendar, so the "
-                    "two-set structure is handled."],
+            html.P("If you hold a chip your rival has already used, playing it gains you ground they can't win back "
+                   "the same way.",
                    style={'color': COLORS['text_light'], 'marginBottom': '12px'}),
             html.Div([
-                html.Div([
-                    build_stat_card(
+                build_stat_card(
                         r['chip'], f"{r['held']}/{len(entries)}",
                         f"still hold it \u00b7 {r['window']}",
                         color=COLORS['success'] if r['held_pct'] < 50 else COLORS['primary'])
-                ], className='tp-field')
                 for r in chip_summary
-            ], style={'display': 'flex', 'flexWrap': 'wrap', 'margin': '0 -10px 20px -10px'}),
+            ], className='sq-facts sq-sum'),
             _table(
                 data=chip_matrix,
                 columns=[
@@ -17280,7 +17724,7 @@ def load_rivals(n_clicks, league_id, my_id):
         ], style=CARD_STYLE),
 
         html.Div([
-            html.H4(f"GW{gw_num} Captain Picks", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
+            html.H4(f"Who captained whom in GW{gw_num}", style={'color': COLORS['primary'], 'marginBottom': '12px'}),
             html.P("Behind the leader and sharing his captain? You can't catch him this week. "
                    "Ahead? Covering the chasers' captain removes their biggest weapon.",
                    style={'color': COLORS['text_light'], 'fontSize': '13px', 'marginBottom': '12px'}),
@@ -17290,7 +17734,7 @@ def load_rivals(n_clicks, league_id, my_id):
         ], style=CARD_STYLE),
 
         html.Div([
-            html.H4("Effective Ownership Within This League", className='card-h'),
+            html.H4("Effective ownership in this league", className='card-h'),
             eo_table
         ], style=CARD_STYLE),
     ])
@@ -17326,7 +17770,7 @@ def update_expected_clean_sheets(horizon, n):
         fig.add_annotation(text=msg, xref='paper', yref='paper', x=0.5, y=0.5,
                            showarrow=False, font=dict(size=16, color=COLORS['text_light']))
         fig.update_layout(template='plotly_white', height=420)
-        return [fig, [], [], "Expected Clean Sheets", None]
+        return [fig, [], [], "Expected clean sheets", None]
 
     if teams_df.empty or not fixtures_data:
         return _empty("Data loading \u2014 please wait...")
@@ -17356,9 +17800,7 @@ def update_expected_clean_sheets(horizon, n):
     bar_fig.add_trace(go.Bar(
         x=[r['team'] for r in rows],
         y=[r['xcs'] for r in rows],
-        marker_color=[COLORS['success'] if r['avg_cs_prob'] >= 40 else
-                      (COLORS['warning'] if r['avg_cs_prob'] >= 25 else COLORS['danger'])
-                      for r in rows],
+        marker_color=COLORS['primary'],
         text=[f"{r['xcs']:.2f}" for r in rows], textposition='outside',
         customdata=[r['fixture_string'] for r in rows],
         hovertemplate='<b>%{x}</b><br>xCS: %{y:.2f}<br>%{customdata}<extra></extra>',
@@ -17398,8 +17840,8 @@ def update_expected_clean_sheets(horizon, n):
                f"(up to 50% form weight).")
     note = html.P(msg, className='tp-hint', style={'margin': '8px 0 0'})
 
-    title = f"Expected Clean Sheets \u2014 Next {horizon} Gameweek{'s' if horizon > 1 else ''}"
-    return [bar_fig, rows, player_rows, title, note]
+    title = f"Expected clean sheets, next {horizon} gameweek{'s' if horizon > 1 else ''}"
+    return [ranked_bars(bar_fig), rows, player_rows, title, note]
 
 
 # =============================================================================
@@ -17747,7 +18189,7 @@ def _matchup_heatmap(intel, data, gws, fixtures_by_team):
         text=[[c[1] for c in r[1]] for r in rows],
         customdata=[[c[2] for c in r[1]] for r in rows],
         texttemplate='%{text}', textfont=dict(size=11, color='#333333'),
-        colorscale=[[0, '#ef9a9a'], [0.5, '#f7f7f7'], [1, '#81c784']],
+        colorscale=[[0, '#f2a9c1'], [0.5, '#f7f3f8'], [1, '#96d9b8']],
         zmin=-25, zmax=25, zmid=0, showscale=False, xgap=2, ygap=2,
         hovertemplate='<b>%{y}</b> %{x}<br>%{customdata}<extra></extra>'))
     cell_w = 84 if len(gws) > 3 else 104
@@ -17923,7 +18365,8 @@ def update_chance_quality(visit, position, team, min_minutes):
             'xg_per_shot', 'box_pct', 'big_90', 'head_pct', 'chances_90', 'xa_90', 'cross_pct',
             'sp_threat_90', 'side_label', 'ownership']
     table = prepare_table_data(j.sort_values('npxg_90', ascending=False).head(150), cols)
-    return note, fig, table
+    return note, (tidy_scatter(fig, 'Shots per 90', 'xG per shot', score=lambda x, y: y * 12 + x)
+                  if fig.data else fig), table
 
 
 if __name__ == '__main__':
@@ -17937,7 +18380,7 @@ if __name__ == '__main__':
     print("  Features: Home, DefCon Bonus, Consistency, Defensive,")
     print("  xG/xA, Value, Form, Clean Sheets, Fixtures,")
     print("  Differentials, Captain Optimiser, Transfer Trends,")
-    print("  Squad Builder")
+    print("  Squad builder")
     print("=" * 60)
     print("\n  Starting server...")
     print("  Open http://127.0.0.1:8053 in your browser")

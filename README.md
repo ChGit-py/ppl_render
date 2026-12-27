@@ -10,7 +10,7 @@ It runs as a website on desktop and mobile, and can be added to a phone's home s
 
 - [What's in the app](#whats-in-the-app)
 - [How the projections work](#how-the-projections-work)
-- [Model Lab: how accuracy is tracked](#model-lab-how-accuracy-is-tracked)
+- [Model lab: how accuracy is tracked](#model-lab-how-accuracy-is-tracked)
 - [Data sources](#data-sources)
 - [Running it locally](#running-it-locally)
 - [Deploying on Render](#deploying-on-render)
@@ -23,26 +23,26 @@ It runs as a website on desktop and mobile, and can be added to a phone's home s
 
 ## What's in the app
 
-Pages are grouped into five sections. On desktop the sections run down a slim rail on the left; on a phone they sit in a tab bar along the bottom. Each section's pages are tabs across the top.
+Pages are grouped into five sections. On desktop the sections sit in the top bar; on a phone they sit in a tab bar along the bottom. Each section's pages are tabs across the top.
 
 ### 🏠 Home
 
 | Page | What it does |
 |---|---|
-| **Overview** | Next deadline with a live countdown (days, hours, minutes) and shortcuts to the key tools; a Model vs FPL summary; season numbers (managers, gameweek average and highest score, chips played); player spotlights; and chip usage. |
-| **This Week** | One set of instructions for the gameweek: transfer (or save it), captain and vice, chip, starting XI and bench order, and who to check for injury. Give it the mini-league you want to win and close calls go the way that helps you catch the managers above you (or hold off those below when you lead). **Is it working?** saves each week's advice (in your browser, and in the projections log repo as `advice/<team id>.json` when that's set up) and scores it against what you scored and against making no transfers. |
-| **My Rank** | Filled in from your saved team ID: overall rank (and the top % it puts you in), movement since the previous gameweek, gameweek points and rank, total points and best rank; a chart of your overall rank every gameweek; points behind the four nearest round-number ranks above you (top 250k, 100k...) and ahead of the one below, plus an optional rank of your own to compare with; and the managers at set distances above and below you (scaled to your rank). The page checks FPL again every 2 minutes while it's open. Figures only, read from FPL. |
-| **Model Lab** | How close the app's projections and FPL's xP have come to the points players actually scored, gameweek by gameweek and player by player, plus **Catching hauls**: how many 10+ point scores were among each one's top 20 pre-deadline picks, against what 20 random picks would catch. See [Model Lab](#model-lab-how-accuracy-is-tracked). |
+| **Overview** | Your week at a glance: the transfer, captain and chip to go with, your best XI on a pitch, your place in your mini-league and the points a week needed to catch the manager above. It reads your saved team and league IDs, and uses the same plan as This week. Below that: player spotlights, chip usage, season numbers and a model v FPL summary. |
+| **This week** | One set of instructions for the gameweek: transfer (or save it), captain and vice, chip, starting XI and bench order, and who to check for injury. Give it the mini-league you want to win and close calls go the way that helps you catch the managers above you (or hold off those below when you lead). **Is it working?** saves each week's advice (in your browser, and in the projections log repo as `advice/<team id>.json` when that's set up) and scores it against what you scored and against making no transfers. |
+| **My rank** | Filled in from your saved team ID: overall rank (and the top % it puts you in), movement since the previous gameweek, gameweek points and rank, total points and best rank; a chart of your overall rank every gameweek; points behind the four nearest round-number ranks above you (top 250k, 100k...) and ahead of the one below, plus an optional rank of your own to compare with; and the managers at set distances above and below you (scaled to your rank). The page checks FPL again every 2 minutes while it's open. Figures only, read from FPL. |
+| **Model lab** | How close the app's projections and FPL's xP have come to the points players actually scored, gameweek by gameweek and player by player, plus **Catching hauls**: how many 10+ point scores were among each one's top 20 pre-deadline picks, against what 20 random picks would catch. See [Model lab](#model-lab-how-accuracy-is-tracked). |
 
 ### 👕 My Team
 
 | Page | What it does |
 |---|---|
-| **My Squad** | Load your squad by FPL team ID to see form, fixtures and injury flags, with this week's transfer from the shared plan. **This week's transfers**: FPL hides your transfers and captain until the deadline, so you can enter them here (or tap **Apply** on a Transfer Planner move); they're saved on your device and applied on My Squad, This Week, Transfer Planner, Chip Planner, price alerts and Mini-League Rivals until the deadline passes. |
-| **Transfer Planner** | Shows the squad, bank and free transfers it's planning from (free transfers are worked out from your FPL history), and lets you add transfers FPL is still hiding. Then one answer for this week (who to sell and buy, or save the transfer), with the likely moves for up to five weeks after it. A transfer has to gain a clear 2 points on top of the value of saving it, and a hit its 4 points plus 3 (`FPL_PLANNER_MOVE_MIN`, `FPL_PLANNER_HIT_MARGIN`). This Week and My Squad use the same plan. More options: aim at mini-league rivals, or list players never to sell or buy. **Compare two players** checks any single move week by week. |
-| **Chip Planner** | Projects your actual squad gameweek by gameweek (doubles and blanks included) to find the best weeks for Bench Boost and Triple Captain, and flags Free Hit weeks. The **Wildcard** is modelled: the best 15 your selling value and bank can buy for a 6-week window, against keeping your squad, including a **Wildcard → Bench Boost** squad built so its bench plays the week after. Chips are placed in different gameweeks (one chip a week), and the Bench Boost and Wildcard are held for a big double gameweek late in the season. |
-| **Squad Builder** | Builds the highest-scoring legal 15-man squad for a budget, with players you want to include or exclude, optionally aimed at a chip gameweek. |
-| **Mini-League Rivals** | Loads the top squads in a classic league and shows threats (they own, you don't), leverage (you own, they don't), everyone's captain and the chips each rival has used. |
+| **My squad** | Load your squad by FPL team ID to see form, fixtures and injury flags, with this week's transfer from the shared plan. **This week's transfers**: FPL hides your transfers and captain until the deadline, so you can enter them here (or tap **Apply** on a Transfer planner move); they're saved on your device and applied on My squad, This week, Transfer planner, Chip planner, price alerts and Mini-league rivals until the deadline passes. |
+| **Transfer planner** | Shows the squad, bank and free transfers it's planning from (free transfers are worked out from your FPL history), and lets you add transfers FPL is still hiding. Then one answer for this week (who to sell and buy, or save the transfer), with the likely moves for up to five weeks after it. A transfer has to gain a clear 2 points on top of the value of saving it, and a hit its 4 points plus 3 (`FPL_PLANNER_MOVE_MIN`, `FPL_PLANNER_HIT_MARGIN`). This week and My squad use the same plan. More options: aim at mini-league rivals, or list players never to sell or buy. **Compare two players** checks any single move week by week. |
+| **Chip planner** | Projects your actual squad gameweek by gameweek (doubles and blanks included) to find the best weeks for Bench Boost and Triple Captain, and flags Free Hit weeks. The **Wildcard** is modelled: the best 15 your selling value and bank can buy for a 6-week window, against keeping your squad, including a **Wildcard → Bench Boost** squad built so its bench plays the week after. Chips are placed in different gameweeks (one chip a week), and the Bench Boost and Wildcard are held for a big double gameweek late in the season. |
+| **Squad builder** | Builds the highest-scoring legal 15-man squad for a budget, with players you want to include or exclude, optionally aimed at a chip gameweek. |
+| **Mini-league rivals** | Loads the top squads in a classic league and shows threats (they own, you don't), leverage (you own, they don't), everyone's captain and the chips each rival has used. |
 
 ### 👥 Players
 
@@ -53,7 +53,7 @@ Pages are grouped into five sections. On desktop the sections run down a slim ra
 | **Differentials** | Low-owned players ranked by projected points, with a **Swing** column (what owning him gains you on everyone who doesn't), chance of a big week and start security. Max ownership can be set to any value from 0 to 100. |
 | **Value** | Points returned per £1m spent. |
 | **Form** | Who is scoring above or below their season average right now. |
-| **Transfer Trends** | Net transfers, likely price rises and falls, ownership change since the last deadline, and price alerts for your own squad. |
+| **Transfer trends** | Net transfers, likely price rises and falls, ownership change since the last deadline, and price alerts for your own squad. |
 
 ### 📅 Fixtures
 
@@ -70,12 +70,12 @@ Pages are grouped into five sections. On desktop the sections run down a slim ra
 |---|---|
 | **xG & xA** | Goals and assists against the chances behind them. |
 | **Underlying** | Per-90 underlying numbers: who is involved in the most and best chances. |
-| **Chance Quality** | xG per shot, box share and big chances: who gets into the positions that produce hauls. |
-| **Shot Profiles** | Shot maps and attack/defence profiles for every team, from Understat shot locations. |
-| **Clean Sheets** | Clean sheets and goals conceded per 90. |
+| **Chance quality** | xG per shot, box share and big chances: who gets into the positions that produce hauls. |
+| **Shot profiles** | Shot maps and attack/defence profiles for every team, from Understat shot locations. |
+| **Clean sheets** | Clean sheets and goals conceded per 90. |
 | **Expected CS** | Projected clean sheets per team over a chosen number of gameweeks. |
-| **DEFCON Bonus** | Defensive contribution rates against the bonus thresholds (10+ for DEF, 12+ for MID/FWD). |
-| **DEFCON Consistency** | How often each player actually hits the threshold in a match. |
+| **DEFCON bonus** | Defensive contribution rates against the bonus thresholds (10+ for DEF, 12+ for MID/FWD). |
+| **DEFCON consistency** | How often each player actually hits the threshold in a match. |
 | **DEFCONs** | Defensive contributions against what minutes and position would predict. |
 
 ---
@@ -95,7 +95,7 @@ Doubles count twice and blanks count zero. Each part was tested on a replay of t
 
 ---
 
-## Model Lab: how accuracy is tracked
+## Model lab: how accuracy is tracked
 
 Before every deadline the app saves its projection and **FPL's xP** for every player. The save repeats on each refresh in the last 24 hours and stops at the deadline, so the version that's scored is the last one before it. Once FPL marks the gameweek finished, both are checked against the points awarded.
 
@@ -118,9 +118,9 @@ The saves go to a separate **private GitHub repository** (see [Configuration](#c
 | [Understat](https://understat.com/) | Shot-level xG with locations and situations (Shot Profiles, Matchups, Chance Quality) | No |
 | [football-data.co.uk](https://www.football-data.co.uk/) | Pre-match bookmaker odds for team ratings (this season and last) | No |
 | [The Odds API](https://the-odds-api.com/) | Live match odds and anytime-scorer odds | Yes, `ODDS_API_KEY` (optional) |
-| GitHub API | Saving and reading Model Lab projections, and the backup of downloaded shot data | Yes, `FPL_LOG_GITHUB_TOKEN` (optional) |
+| GitHub API | Saving and reading Model lab projections, and the backup of downloaded shot data | Yes, `FPL_LOG_GITHUB_TOKEN` (optional) |
 
-Without the optional keys the app still works: projections use the model's own goal chances, and Model Lab saves stay on the server, which Render clears on every deploy.
+Without the optional keys the app still works: projections use the model's own goal chances, and Model lab saves stay on the server, which Render clears on every deploy.
 
 ---
 
@@ -154,7 +154,7 @@ The app is deployed on [Render](https://render.com/) and **auto-deploys from `ma
 > On Render's **free plan**:
 > - The instance sleeps after inactivity, which delays the first request by up to a minute. An uptime monitor (e.g. UptimeRobot) pinging the site every few minutes keeps it awake.
 > - Memory is capped at **512 MB**. Use **one worker**: every extra gunicorn worker loads its own full copy of the data.
-> - The disk is reset on every deploy, so anything worth keeping (Model Lab projections) is saved to GitHub.
+> - The disk is reset on every deploy, so anything worth keeping (Model lab projections) is saved to GitHub.
 
 ---
 
@@ -164,7 +164,7 @@ Set these as environment variables (in Render: **Service → Environment**).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `FPL_LOG_GITHUB_TOKEN` | – | GitHub fine-grained token with **Contents: Read and write** on the log repository. Enables permanent Model Lab tracking, and keeps downloaded Understat shot data (`shots/<season>.json.gz`) through restarts and deploys. |
+| `FPL_LOG_GITHUB_TOKEN` | – | GitHub fine-grained token with **Contents: Read and write** on the log repository. Enables permanent Model lab tracking, and keeps downloaded Understat shot data (`shots/<season>.json.gz`) through restarts and deploys. |
 | `FPL_LOG_REPO` | – | The log repository, e.g. `ChGit-py/fpl-model-log`. Use a separate repo so saves don't trigger deploys. |
 | `FPL_LOG_BRANCH` | repo default | Branch to save to. |
 | `ODDS_API_KEY` | – | The Odds API key for live match and anytime-scorer odds. |
