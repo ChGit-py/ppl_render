@@ -8532,6 +8532,8 @@ app.index_string = '''
                 .hdr-gw { font-size: 14px; } .hdr-updated { font-size: 12px; max-width: none; }
                 .people-grid { grid-template-columns: 1fr; }
             }
+            /* The home-screen app's refresh button takes room on a small phone */
+            @media (max-width: 379px) { .ios-standalone .hdr-title { font-size: 16.5px; } }
         </style>
     </head>
     <body>
@@ -8561,6 +8563,12 @@ app.index_string = '''
                         for (var i = 0; i < els.length; i++) {
                             var t = Date.parse(els[i].getAttribute('data-deadline'));
                             if (!isNaN(t)) { els[i].textContent = fmt(t - Date.now()); }
+                        }
+                        // "Updated 18:41 (3m ago)" in the header counts up the same way
+                        var ages = document.querySelectorAll('[data-updated]');
+                        for (var j = 0; j < ages.length; j++) {
+                            var u = Number(ages[j].getAttribute('data-updated'));
+                            if (u) { ages[j].textContent = '(' + Math.max(Math.floor((Date.now() - u) / 60000), 0) + 'm ago)'; }
                         }
                     }
                     setInterval(tick, 10000);
@@ -11961,23 +11969,18 @@ def update_refresh_status(n):
 def _refresh_status_text(n):
     """Check data freshness every 2 minutes. Trigger background refresh if stale."""
     check_and_refresh()
-    # What you need from a header: when the next deadline is, and that the
-    # numbers are current
-    nxt, cur = DATA.get('next_gw') or {}, DATA.get('current_gw') or {}
-    dl = _uk_when(nxt.get('deadline_time'))
-    if dl and not _deadline_passed(nxt):
-        gw_text = [f"GW{nxt['id']} deadline ", html.Span(dl, className='hdr-long'),
-                   html.Span(re.sub(r' \d+ \w+,', '', dl), className='hdr-short')]
-    else:
-        gw_text = f"GW{cur['id']} in progress" if cur else "Season complete"
+    # The gameweek the app is planning for, the same one as on Home
+    gw = (DATA.get('next_gw') or DATA.get('current_gw') or {}).get('id')
+    gw_text = f"GW{gw}" if gw else ""
     last = DATA.get('last_refresh', 0)
     if last > 0:
         refresh_time = datetime.fromtimestamp(last, tz=ZoneInfo('Europe/London')).strftime('%H:%M')
         if DATA.get('refreshing', False):
             return gw_text, "Updating now"
-        if not DATA.get('heavy_loaded', False):
-            return gw_text, f"Updated {refresh_time}, more stats loading"
-        return gw_text, f"Updated {refresh_time}"
+        # The page script keeps the minutes counting between checks
+        age = html.Span(f"({max(int((time.time() - last) / 60), 0)}m ago)", **{'data-updated': str(int(last * 1000))})
+        more = "" if DATA.get('heavy_loaded', False) else html.Span(", more stats loading", className='hdr-long')
+        return gw_text, [f"Updated {refresh_time} ", age, more]
     return gw_text, "Loading"
 
 
