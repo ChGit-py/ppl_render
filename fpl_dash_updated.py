@@ -11969,8 +11969,10 @@ def update_refresh_status(n):
 def _refresh_status_text(n):
     """Check data freshness every 2 minutes. Trigger background refresh if stale."""
     check_and_refresh()
-    # The gameweek the app is planning for, the same one as on Home
-    gw = (DATA.get('next_gw') or DATA.get('current_gw') or {}).get('id')
+    # The latest gameweek to have started, as on FPL's own site: it moves on
+    # at the next deadline. (Home names the one being planned for.)
+    nxt = DATA.get('next_gw') or {}
+    gw = (nxt if nxt and _deadline_passed(nxt) else DATA.get('current_gw') or nxt).get('id')
     gw_text = f"GW{gw}" if gw else ""
     last = DATA.get('last_refresh', 0)
     if last > 0:
