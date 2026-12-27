@@ -724,16 +724,16 @@ def resolve_free_transfers(team_id, choice, next_gw, moves_made=None):
 RIVALS_MAX_ENTRIES = 20  # keep API load and memory bounded for big leagues
 
 
-def fetch_league_standings(league_id, max_entries=RIVALS_MAX_ENTRIES):
+def fetch_league_standings(league_id, max_entries=RIVALS_MAX_ENTRIES, page=1):
     """
     Standings for any classic mini-league. Returns (league_name, entries)
     where entries is a list of dicts (entry, entry_name, player_name, rank,
-    total, event_total), capped at max_entries by rank.
+    total, event_total), capped at max_entries by rank. FPL lists 50 to a page.
     """
     try:
         r = requests.get(
             f"{FPL_BASE_URL}/leagues-classic/{int(league_id)}/standings/",
-            timeout=15)
+            params={'page_standings': page} if page > 1 else None, timeout=15)
         r.raise_for_status()
         payload = r.json()
     except Exception as e:
@@ -8427,7 +8427,17 @@ app.index_string = '''
             .pitch-key { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; margin-top: 10px; }
             .pitch-key span { display: inline-flex; align-items: center; gap: 8px; } .pitch-key i { width: 14px; height: 14px; }
 
-            .home-league { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 64px; padding: 44px 0 48px; border-bottom: 1px solid var(--border); align-items: start; }
+            .hl-wrap:has(.home-league) { border-bottom: 1px solid var(--border); }
+            .lg-pick { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px; padding-top: 30px; margin-bottom: -10px; }
+            .lg-pick label { display: block; font-size: 16px; font-weight: 600; color: var(--muted); padding: 8px 0; border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
+            .lg-pick label input { position: absolute; opacity: 0; pointer-events: none; }
+            .lg-pick label:hover { color: var(--brand); } .lg-pick label:has(input:checked) { color: var(--brand); border-color: var(--brand); }
+            .lg-pick label:has(input:focus-visible) { box-shadow: var(--focus); }
+            #home-league[data-dash-is-loading="true"] { opacity: 0.45; }
+            .home-league .hl-aim { font-size: 15px; color: var(--muted); }
+            .hl-links { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: baseline; }
+            .hl-none { padding: 28px 0; color: var(--muted); }
+            .home-league { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 64px; padding: 44px 0 48px; align-items: start; }
             .home-league h2 { font-size: 44px !important; line-height: 1; margin: 0 0 14px; }
             .home-league p { font-size: 18px; line-height: 1.5; margin: 0 0 16px; max-width: 44ch; }
             .hl-table { width: 100%; border-collapse: collapse; font-size: 16px; }
@@ -8503,6 +8513,7 @@ app.index_string = '''
                 .pitch { min-height: 350px; padding: 20px 6px; } .pl-n { font-size: 14px; } .pl { padding: 5px 2px 4px; }
                 .home-league { grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 30px 0 34px; }
                 .home-league h2 { font-size: 34px !important; } .home-league p { font-size: 17px; }
+                .lg-pick { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 22px; margin: 0 -16px -8px; padding: 18px 16px 0; } .lg-pick label { flex: none; padding: 10px 0; }
                 .hl-table td, .hl-table th { padding-left: 6px; padding-right: 6px; } .hl-table .wk { display: none; }
                 .home-actions { margin-top: 24px; gap: 4px 22px; } .home-action.primary { flex: 1 1 100%; }
                 .tile-grid { grid-template-columns: 1fr 1fr; padding: 24px 0 8px; row-gap: 20px; }
@@ -9587,15 +9598,13 @@ html.Div(id='mu-validation'),
                         html.Div(id='home-title'),
                         html.Div(id='home-week'),
                         html.Div([
-                            html.P("Add your team and mini-league to see your transfer, captain and league "
-                                   "position here every week.", className='hh-say'),
+                            html.P("Add your team ID to see your transfer, captain and mini-leagues here every week.",
+                                   className='hh-say'),
                             html.Div([
                                 _field('FPL team ID', dcc.Input(id='home-team-id', type='number', debounce=True,
                                                                 inputMode='numeric', placeholder='e.g. 1234567',
                                                                 className='f-input'), cls='tp-field tp-id'),
-                                _field('Mini-league ID', dcc.Input(id='home-league-id', type='number', debounce=True,
-                                                                   inputMode='numeric', placeholder='e.g. 123456',
-                                                                   className='f-input'), cls='tp-field tp-id'),
+                                dcc.Input(id='home-league-id', type='number', style={'display': 'none'}),
                             ], className='tp-controls'),
                         ], id='home-setup', style={'display': 'none'}),
                         html.Div([
@@ -9607,7 +9616,10 @@ html.Div(id='mu-validation'),
                     ], className='hh-left'),
                     html.Div(id='home-pitch', className='hh-right'),
                 ], className='home-hero'),
-                html.Div(id='home-league'),
+                html.Div([
+                    dcc.RadioItems(id='home-league-pick', options=[], className='lg-pick', style={'display': 'none'}),
+                    html.Div(id='home-league'),
+                ], className='hl-wrap'),
                 dcc.Interval(id='home-poll', interval=2500, disabled=True),
                 html.Div(id='home-content'),
             ]),
@@ -12166,8 +12178,9 @@ def _nth(n):
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def _home_league(place):
-    """Your mini-league: where you stand and what it takes to move up."""
+def _home_league(place, aimed, chosen=True):
+    """One mini-league: where you stand and what it takes to move up. aimed:
+    it's the league the app's advice is trying to win. chosen: there is one."""
     me, above, below, left = place['me'], place['above'], place['below'], place['left']
     pt = lambda n: f"{n:,} point{'s' if n != 1 else ''}"
     if above:
@@ -12194,7 +12207,13 @@ def _home_league(place):
     ], className='you' if r['you'] else '') for r in place['rows']]
     return html.Div([
         html.Div([html.H2(f"{_nth(me['place'])} in {place['name']}"), html.P(say),
-                  _home_jump("Compare squads with your rivals", 'rivals')], className='hl-say'),
+                  html.P("★ Your advice aims to win this league." if aimed else
+                         "Just a look: your advice still aims at your ★ league." if chosen else
+                         "Your advice isn't aimed at a league yet.", className='hl-aim'),
+                  html.Div([_home_jump("Compare squads with your rivals", 'rivals'),
+                            html.Button("Aim my advice at this league", id={'type': 'home-aim', 'n': 0}, n_clicks=0,
+                                        className='link-btn', style={'display': 'none'} if aimed else {})],
+                           className='hl-links')], className='hl-say'),
         html.Table([html.Thead(html.Tr([html.Th(""), html.Th("Manager"), html.Th("Last week", className='num wk'),
                                         html.Th("Total", className='num'), html.Th("From you", className='num')])),
                     html.Tbody(rows)], className='hl-table'),
@@ -12203,7 +12222,7 @@ def _home_league(place):
 
 @callback(
     [Output('home-title', 'children'), Output('home-week', 'children'), Output('home-pitch', 'children'),
-     Output('home-league', 'children'), Output('home-setup', 'style'), Output('home-poll', 'disabled')],
+     Output('home-setup', 'style'), Output('home-poll', 'disabled')],
     [Input('active-page', 'data'), Input('saved-team-id', 'data'), Input('saved-league-id', 'data'),
      Input('pending-transfers', 'modified_timestamp'), Input('data-version', 'data'),
      Input('home-poll', 'n_intervals')],
@@ -12218,7 +12237,7 @@ def home_week_view(active, team_id, league_id, _ts, version, _n, *settings):
     title, nxt = _home_title(DATA.get('next_gw')), DATA.get('next_gw') or {}
     show, hide = {}, {'display': 'none'}
     if not team_id:
-        return title, None, _home_pitch(), None, show, True
+        return title, None, _home_pitch(), show, True
     settings = list(settings)
     settings[4] = league_id or settings[4]
     key = _week_key(team_id, settings)
@@ -12226,22 +12245,76 @@ def home_week_view(active, team_id, league_id, _ts, version, _n, *settings):
         hit = _WEEK_CACHE.get(key)
         old = hit or max((v for v in _WEEK_CACHE.values() if v[1] == int(team_id)), key=lambda v: v[0], default=None)
     # An answer with something missing (FPL not replying) is soon tried again
-    whole = bool(hit) and not isinstance(hit[2], str) and (hit[3] or not settings[4])
+    whole = bool(hit) and not isinstance(hit[2], str)
     fresh = bool(hit) and time.time() - hit[0] < (WEEK_CACHE_SECS if whole else 120)
     if not fresh:
-        start_week_job(key, team_id, settings[4], settings)
+        start_week_job(key, team_id, settings)
         if ctx.triggered_id == 'home-poll':
             raise PreventUpdate              # still working: leave the page as it is
-    setup = hide if settings[4] else show
     if not old:
         return title, html.P("Working out your week. This can take up to a minute.", className='hh-say'), \
-            _home_pitch(), None, setup, False
-    _, _, got, place = old
-    league = _home_league(place) if place else None
+            _home_pitch(), hide, False
+    got = old[2]
     if isinstance(got, str) or _deadline_passed(nxt):
         note = got if isinstance(got, str) else None
-        return title, html.P(note, className='hh-say') if note else None, _home_pitch(), league, setup, fresh
-    return title, _home_week(got), _home_pitch(got), league, setup, fresh
+        return title, html.P(note, className='hh-say') if note else None, _home_pitch(), hide, fresh
+    return title, _home_week(got), _home_pitch(got), hide, fresh
+
+
+@callback(
+    [Output('home-league-pick', 'options'), Output('home-league-pick', 'value'), Output('home-league-pick', 'style')],
+    [Input('active-page', 'data'), Input('saved-team-id', 'data'), Input('saved-league-id', 'data'),
+     Input('data-version', 'data')],
+    State('home-league-pick', 'value'),
+)
+def home_leagues(active, team_id, saved, version, now):
+    """The leagues to switch between, the one you're trying to win first."""
+    if active not in (None, 'home') or not version:
+        raise PreventUpdate
+    saved = int(saved) if saved else None
+    found = my_leagues(team_id) if team_id else []
+    if saved and saved not in [g['id'] for g in found or []]:
+        found = [{'id': saved, 'name': f"League {saved}"}, *(found or [])]
+    found = sorted(found or [], key=lambda g: g['id'] != saved)
+    options = [{'label': ("★ " if g['id'] == saved else "") + g['name'], 'value': g['id']} for g in found]
+    keep = now if ctx.triggered_id == 'active-page' and now in [g['id'] for g in found] else None
+    return options, keep or (found[0]['id'] if team_id and found else None), {} if len(found) > 1 else {'display': 'none'}
+
+
+@callback(
+    Output('home-league', 'children'),
+    [Input('home-league-pick', 'value'), Input('saved-league-id', 'data'), Input('data-version', 'data')],
+    State('saved-team-id', 'data'),
+)
+def home_league_view(league_id, saved, version, team_id):
+    if not league_id or not team_id or not version:
+        return None
+    rank = next((g.get('rank') for g in my_leagues(team_id) or [] if g['id'] == int(league_id)), None)
+    place = _league_cached(('table', int(league_id), int(team_id)),
+                           lambda: league_position(get_data(), league_id, team_id, rank))
+    if not place:
+        return html.P("FPL didn't return this league's table. Try again in a minute, or check the league ID on "
+                      "This week.", className='hl-none')
+    return _home_league(place, bool(saved) and int(saved) == int(league_id), bool(saved))
+
+
+# "Aim my advice at this league": fills the hidden league box, which every
+# other league box and the saved ID follow
+clientside_callback(
+    "function(n, pick) { return n[0] && pick ? pick : window.dash_clientside.no_update; }",
+    Output('home-league-id', 'value', allow_duplicate=True),
+    Input({'type': 'home-aim', 'n': ALL}, 'n_clicks'), State('home-league-pick', 'value'), prevent_initial_call=True,
+)
+
+# Comparing squads opens the league you were looking at
+clientside_callback(
+    """function(clicks, pick) {
+        var t = window.dash_clientside.callback_context.triggered[0];
+        return t && t.value && t.prop_id.indexOf('"rivals"') !== -1 && pick ? pick : window.dash_clientside.no_update;
+    }""",
+    Output('rv-league-id', 'value', allow_duplicate=True),
+    Input({'type': 'home-jump', 'page': ALL}, 'n_clicks'), State('home-league-pick', 'value'), prevent_initial_call=True,
+)
 
 
 def _home_model_strip(board):
@@ -14764,7 +14837,7 @@ def advice_record(team_id, store):
     ], style=CARD_STYLE)
 
 
-_WEEK_CACHE = {}                 # {key: (time, team, (plan, chip, line-up), league position)}
+_WEEK_CACHE = {}                 # {key: (time, team, (plan, chip, line-up))}
 _WEEK_JOBS = {}                  # {key: start time} being worked out in the background for Home
 _WEEK_LOCK = threading.Lock()
 WEEK_CACHE_SECS = 1800
@@ -14788,34 +14861,70 @@ def week_decisions(data, team_id, settings):
     return q, chip, line
 
 
-def _save_week(key, team_id, got, place):
+def _save_week(key, team_id, got):
     with _WEEK_LOCK:
-        _WEEK_CACHE[key] = (time.time(), int(team_id), got, place)
+        _WEEK_CACHE[key] = (time.time(), int(team_id), got)
         for k in sorted(_WEEK_CACHE, key=lambda k: _WEEK_CACHE[k][0])[:-3]:      # keep the last three
             del _WEEK_CACHE[k]
 
 
-def league_position(data, league_id, team_id):
+_LEAGUE_CACHE = {}               # {key: (time, answer)} for Home's league table
+LEAGUE_CACHE_SECS = 600
+
+
+def _league_cached(key, fetch):
+    """fetch(), remembered for ten minutes or until the data refreshes. A
+    failure isn't remembered, so the next look tries again."""
+    key = (*key, str(DATA.get('last_refresh')))
+    with _WEEK_LOCK:
+        hit = _LEAGUE_CACHE.get(key)
+    if hit and time.time() - hit[0] < LEAGUE_CACHE_SECS:
+        return hit[1]
+    got = fetch()
+    if got:
+        with _WEEK_LOCK:
+            _LEAGUE_CACHE[key] = (time.time(), got)
+            for k in sorted(_LEAGUE_CACHE, key=lambda k: _LEAGUE_CACHE[k][0])[:-20]:
+                del _LEAGUE_CACHE[k]
+    return got
+
+
+def my_leagues(team_id):
+    """[{'id', 'name', 'rank'}] for the classic leagues this manager joined,
+    leaving out the ones FPL adds everybody to (Overall, country, club...)."""
+    def fetch():
+        got = ((fetch_team_entry(int(team_id)) or {}).get('leagues') or {}).get('classic') or []
+        return [{'id': int(g['id']), 'name': g.get('name') or f"League {g['id']}", 'rank': g.get('entry_rank')}
+                for g in got if g.get('league_type') != 's']
+    return _league_cached(('mine', int(team_id)), fetch)
+
+
+def league_position(data, league_id, team_id, rank=None):
     """Where you stand in a mini-league: {'name', 'me', 'above' [nearest
-    first], 'below' [nearest first], 'rows', 'left'}, or None."""
-    try:
-        name, entries = fetch_league_standings(int(league_id))
-    except (TypeError, ValueError):
-        return None
-    entries = sorted(entries or [], key=lambda e: -(e.get('total') or 0))
+    first], 'below' [nearest first], 'rows', 'left'}, or None. rank: your
+    place in it, to find you beyond the first page of a big league."""
+    rank = int(rank or 1)
+    pages = sorted({1} | {(r - 1) // 50 + 1 for r in (max(rank - 2, 1), rank, rank + 2)})
+    name, found = None, {}
+    for n in pages:
+        got, entries = fetch_league_standings(int(league_id), max_entries=50, page=n)
+        name = name or got
+        found.update({int(e['entry']): e for e in entries or []})
+    entries = sorted(found.values(), key=lambda e: -(e.get('total') or 0))
     k = next((i for i, e in enumerate(entries) if int(e['entry']) == int(team_id)), None)
     if k is None:
         return None
     me = entries[k]
     keep = sorted({0, *range(max(k - 2, 0), min(k + 3, len(entries)))})
-    rows = [{**entries[i], 'place': 1 + sum((e.get('total') or 0) > (entries[i].get('total') or 0) for e in entries),
-             'gap': (entries[i].get('total') or 0) - (me.get('total') or 0), 'you': i == k} for i in keep]
+    rows = [{**entries[i], 'gap': (entries[i].get('total') or 0) - (me.get('total') or 0), 'you': i == k,
+             'place': entries[i].get('rank')
+             or 1 + sum((e.get('total') or 0) > (entries[i].get('total') or 0) for e in entries)} for i in keep]
     return {'name': name, 'rows': rows, 'me': next(r for r in rows if r['you']),
             'above': [r for r in reversed(rows) if r['gap'] > 0], 'below': [r for r in rows if r['gap'] < 0],
             'left': max(38 - int((data.get('current_gw') or {}).get('id') or 38), 0)}
 
 
-def start_week_job(key, team_id, league_id, settings):
+def start_week_job(key, team_id, settings):
     """Work the week out in the background, so opening Home never holds up
     the rest of the app."""
     with _WEEK_LOCK:
@@ -14827,17 +14936,13 @@ def start_week_job(key, team_id, league_id, settings):
     def run():
         _PENDING_TLS.value = pending
         try:
-            data, place = get_data(), None
-            try:
-                place = league_position(data, league_id, team_id) if league_id else None
-            except Exception as e:
-                print(f"  Home: league position is unavailable (non-fatal): {e}")
+            data = get_data()
             try:
                 got = week_decisions(data, team_id, settings)
             except Exception as e:
                 print(f"  Home: this week's plan is unavailable (non-fatal): {e}")
                 got = "This week's plan couldn't be worked out. Home tries again in a couple of minutes."
-            _save_week(key, team_id, got, place)
+            _save_week(key, team_id, got)
         finally:
             _PENDING_TLS.value = None
             with _WEEK_LOCK:
@@ -14860,8 +14965,7 @@ def week_sheet(team_id, settings, store):
         if isinstance(got, str):
             return say(got)
         q, chip, line = got
-        _save_week(_week_key(team_id, settings), team_id, got,
-                   league_position(data, settings[4], team_id) if settings[4] else None)
+        _save_week(_week_key(team_id, settings), team_id, got)
         prev = load_advice(team_id, store).get(q['gws'][0])
         entry = advice_entry(data, team_id, q, chip, prev)
     except Exception as e:
