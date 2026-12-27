@@ -821,10 +821,10 @@ def build_rank_card(history, overall_rank):
                      style={'fontSize': '13px', 'color': 'rgba(255,255,255,0.6)', 'marginTop': '2px'}),
         ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '4px', 'flex': '0 1 auto'}),
         html.Div(spark, style={'flex': '1 1 220px', 'minWidth': '180px', 'alignSelf': 'center'}),
-    ], style={'background': COLORS['primary'], 'borderRadius': '12px', 'padding': '22px 24px',
+    ], style={'background': COLORS['primary'], 'borderRadius': '6px', 'padding': '22px 24px',
               'marginBottom': '20px', 'display': 'flex', 'gap': '24px', 'flexWrap': 'wrap',
               'alignItems': 'center', 'backgroundImage':
-                  'linear-gradient(135deg, #37003c 60%, #4a0a52 100%)'})
+                  '#37003c'})
 
 
 def fetch_entry_transfers(entry_id):
@@ -5594,10 +5594,10 @@ COLORS = {
     'card_bg': '#ffffff',
     'text_dark': '#37003c',
     'text_light': '#6b5c70',
-    'success': '#00ff87',
-    'warning': '#ffab1b',
+    'success': '#12a866',
+    'warning': '#eda100',
     'danger': '#e90052',
-    'info': '#04f5ff',
+    'info': '#1795a8',
     'success_text': '#00813f',
     'warning_text': '#8a5300',
     'danger_text': '#c4003f',
@@ -5608,8 +5608,9 @@ import plotly.io as pio
 # hairline grid, muted axis text and a white hover label. Figures name
 # 'plotly_white', so the house style is applied to that template.
 _tpl = pio.templates['plotly_white']
-_tpl.layout.font = dict(family="Outfit, Arial, sans-serif", color='#37003c', size=13)
-_tpl.layout.colorway = ['#37003c', '#00c46a', '#e90052', '#00a5b5', '#ffab1b', '#8e44ad', '#6b7c93']
+_tpl.layout.font = dict(family="Archivo, Arial, sans-serif", color='#37003c', size=13)
+_tpl.layout.colorway = ['#37003c', '#12a866', '#e90052', '#1795a8', '#eda100', '#8e44ad', '#6b7c93']
+_tpl.layout.margin = dict(t=44, r=16, b=48, l=56)
 _tpl.layout.paper_bgcolor = 'rgba(0,0,0,0)'
 _tpl.layout.plot_bgcolor = 'rgba(0,0,0,0)'
 for _ax in ('xaxis', 'yaxis'):
@@ -5617,28 +5618,26 @@ for _ax in ('xaxis', 'yaxis'):
                             tickfont=dict(color='#6b5c70', size=12),
                             title=dict(font=dict(color='#6b5c70', size=13)))
 _tpl.layout.hoverlabel = dict(bgcolor='#ffffff', bordercolor='#e2dae6',
-                              font=dict(family="Outfit, Arial, sans-serif", color='#37003c', size=13))
+                              font=dict(family="Archivo, Arial, sans-serif", color='#37003c', size=13))
 _tpl.layout.legend = dict(font=dict(size=12, color='#6b5c70'))
 _tpl.layout.title = dict(font=dict(size=16, color='#37003c'))
 pio.templates['plotly_white'] = _tpl
 pio.templates.default = 'plotly_white'
 
 # FPL's typeface, Premier Sans, is a bespoke licensed font that can't be
-# served from here; Outfit is the closest free geometric match.
-FONT_FAMILY = "Outfit, Arial, sans-serif"
+# served from here; Archivo has the width range to do both jobs: condensed for
+# titles and figures, normal for reading.
+FONT_FAMILY = "Archivo, Arial, sans-serif"
 
 CARD_STYLE = {
-    'backgroundColor': COLORS['card_bg'],
-    'borderRadius': '16px',
-    'padding': '24px',
-    'marginBottom': '20px',
-    'boxShadow': '0 1px 2px rgba(55,0,60,0.04), 0 4px 16px rgba(55,0,60,0.04)',
-    'border': '1px solid #ece6ef'
+    # A section, not a box: a rule above and room to breathe
+    'padding': '30px 0 34px',
+    'borderTop': '1px solid #e0d6e4',
 }
 
 STAT_CARD_STYLE = {
     'backgroundColor': COLORS['card_bg'],
-    'borderRadius': '16px',
+    'borderRadius': '6px',
     'padding': '20px',
     'textAlign': 'center',
     'boxShadow': '0 1px 2px rgba(55,0,60,0.04), 0 4px 16px rgba(55,0,60,0.04)',
@@ -5655,12 +5654,10 @@ TABLE_STYLE_CELL = {
 }
 
 TABLE_STYLE_HEADER = {
-    'backgroundColor': '#f8f5fa',
-    'color': COLORS['text_light'],
-    'fontWeight': '700',
-    'textTransform': 'uppercase',
-    'fontSize': '11.5px',
-    'letterSpacing': '0.06em',
+    'backgroundColor': '#ffffff',
+    'color': COLORS['text_dark'],
+    'fontWeight': '600',
+    'fontSize': '13.5px',
     'padding': '12px 14px'
 }
 
@@ -7432,7 +7429,7 @@ app.index_string = '''
         {%css%}
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+        <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..900&display=swap" rel="stylesheet">
         <style>
             /* ================================================================
                DESIGN TOKENS
@@ -7443,15 +7440,15 @@ app.index_string = '''
                 --green-ink: #00813f;
                 --cyan: #04f5ff;
                 --accent: #e90052;
-                --bg: #f5f3f7;
+                --bg: #ffffff;
                 --surface: #ffffff;
-                --surface-2: #faf8fb;
-                --border: #ece6ef;
+                --surface-2: #f6f1f8;
+                --border: #e0d6e4;
                 --border-strong: #d8cfdd;
                 --text: #37003c;
                 --muted: #6b5c70;
                 --focus: 0 0 0 3px rgba(55, 0, 60, 0.14);
-                --shadow: 0 1px 2px rgba(55, 0, 60, 0.04), 0 4px 16px rgba(55, 0, 60, 0.04);
+                --shadow: none;
                 --shadow-lg: 0 12px 32px rgba(55, 0, 60, 0.14);
                 --hdr-h: 64px;
                 --rail-w: 92px;
@@ -7466,7 +7463,7 @@ app.index_string = '''
             * { box-sizing: border-box; }
             html, body { margin: 0; background: var(--bg); }
             body {
-                font-family: 'Outfit', Arial, sans-serif; color: var(--text);
+                font-family: 'Archivo', Arial, sans-serif; color: var(--text);
                 -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
             }
             button, input, select, textarea { font-family: inherit; }
@@ -7485,21 +7482,20 @@ app.index_string = '''
                 gap: 12px; width: 100%; padding: 0 20px;
             }
             .hdr-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; }
-            .hdr-logo { height: 40px; width: 40px; border-radius: 10px; object-fit: contain; flex: 0 0 auto; }
+            .hdr-logo { height: 40px; width: 40px; border-radius: 6px; object-fit: contain; flex: 0 0 auto; }
             .hdr-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
             .hdr-title {
                 color: #ffffff; font-weight: 700; font-size: 18px; letter-spacing: -0.01em;
                 white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             }
             .hdr-sub {
-                color: var(--green); font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em;
-                text-transform: uppercase; margin-top: 3px;
+                color: var(--green); font-size: 13px; font-weight: 700; margin-top: 3px;
             }
             .hdr-short { display: none; }
             .hdr-status { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
             .hdr-texts {
                 display: flex; align-items: center; gap: 8px; padding: 7px 14px;
-                border-radius: 999px; background: rgba(255, 255, 255, 0.08);
+                border-radius: 5px; background: rgba(255, 255, 255, 0.08);
                 border: 1px solid rgba(255, 255, 255, 0.12); white-space: nowrap;
             }
             .hdr-dot {
@@ -7508,7 +7504,7 @@ app.index_string = '''
             }
             .hdr-gw { color: #ffffff; font-weight: 600; font-size: 13px; }
             .hdr-sep { color: rgba(255, 255, 255, 0.4); font-size: 13px; }
-            .hdr-updated { color: rgba(255, 255, 255, 0.72); font-size: 12.5px; }
+            .hdr-updated { color: rgba(255, 255, 255, 0.72); font-size: 13px; }
             .fpl-stripe { height: 3px; background: linear-gradient(90deg, var(--green), var(--cyan)); }
 
             /* Refresh button: only when opened from the home screen, where
@@ -7541,8 +7537,8 @@ app.index_string = '''
             .sec-btn {
                 display: flex; flex-direction: column; align-items: center; justify-content: center;
                 gap: 6px; width: 100%; min-height: 66px; padding: 8px 2px; border: 0;
-                border-radius: 14px; background: transparent; color: var(--muted);
-                font-size: 12.5px; font-weight: 600; cursor: pointer;
+                border-radius: 6px; background: transparent; color: var(--muted);
+                font-size: 13px; font-weight: 600; cursor: pointer;
                 transition: background 0.15s, color 0.15s;
             }
             @media (hover: hover) {
@@ -7551,7 +7547,7 @@ app.index_string = '''
             }
             .sec-btn:focus-visible, .tab:focus-visible { outline: none; box-shadow: var(--focus); }
             .sec-ico {
-                width: 52px; height: 32px; border-radius: 999px; display: flex;
+                width: 52px; height: 32px; border-radius: 5px; display: flex;
                 align-items: center; justify-content: center; transition: background 0.15s;
             }
             .sec-ico::before {
@@ -7579,7 +7575,7 @@ app.index_string = '''
             }
 
             /* Footer link: small text, but a comfortable tap target */
-            #app-footer { text-align: center; font-size: 11px; color: var(--muted); padding: 20px 0 0; }
+            #app-footer { text-align: center; font-size: 13px; color: var(--muted); padding: 20px 0 0; }
             #app-footer a { display: inline-block; padding: 10px 6px; font-weight: 600; }
 
             /* Page tabs: a fixed row above the scrolling content. It scrolls
@@ -7627,7 +7623,7 @@ app.index_string = '''
 
             /* Primary buttons (all set inline in the app's purple) */
             #content-area button[style*="background-color: rgb(55, 0, 60)"] {
-                border-radius: 10px !important; font-weight: 700 !important;
+                border-radius: 6px !important; font-weight: 700 !important;
                 box-shadow: 0 1px 2px rgba(55, 0, 60, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.08);
                 transition: filter 0.15s, transform 0.05s;
             }
@@ -7637,7 +7633,7 @@ app.index_string = '''
             /* Text inputs */
             #content-area input[type="number"], #content-area input[type="text"],
             #content-area input[type="search"] {
-                border: 1px solid var(--border-strong) !important; border-radius: 10px !important;
+                border: 1px solid var(--border-strong) !important; border-radius: 6px !important;
                 background: #ffffff; color: var(--text); outline: none;
                 transition: border-color 0.15s, box-shadow 0.15s;
             }
@@ -7649,7 +7645,7 @@ app.index_string = '''
 
             /* Dropdowns */
             .Select-control {
-                border: 1px solid var(--border-strong) !important; border-radius: 10px !important;
+                border: 1px solid var(--border-strong) !important; border-radius: 6px !important;
                 box-shadow: none !important; transition: border-color 0.15s, box-shadow 0.15s;
             }
             .Select-control:hover { border-color: #b9adc0 !important; }
@@ -7657,7 +7653,7 @@ app.index_string = '''
                 border-color: var(--brand) !important; box-shadow: var(--focus) !important;
             }
             .Select-menu-outer {
-                border: 1px solid var(--border) !important; border-radius: 12px !important;
+                border: 1px solid var(--border) !important; border-radius: 6px !important;
                 box-shadow: var(--shadow-lg) !important; margin-top: 6px !important;
                 overflow: hidden; z-index: 600 !important;
             }
@@ -7666,7 +7662,7 @@ app.index_string = '''
             .Select-option.is-selected { background: #efe4f2 !important; font-weight: 600; }
             .Select--multi .Select-value {
                 background: #f3ecf5 !important; border: 1px solid #e3d6e8 !important;
-                color: var(--brand) !important; border-radius: 999px !important;
+                color: var(--brand) !important; border-radius: 5px !important;
             }
             .Select--multi .Select-value-icon { border-right: 1px solid #e3d6e8 !important; }
             .Select-arrow { border-top-color: var(--muted) !important; }
@@ -7676,12 +7672,12 @@ app.index_string = '''
             .rc-slider-handle { border-color: var(--brand) !important; }
             .rc-slider-handle:focus, .rc-slider-handle:active { box-shadow: var(--focus) !important; }
             .rc-slider-dot-active { border-color: var(--brand) !important; }
-            .rc-slider-tooltip-inner { background-color: var(--brand) !important; border-radius: 8px !important; }
+            .rc-slider-tooltip-inner { background-color: var(--brand) !important; border-radius: 5px !important; }
 
             /* Tables */
             .dash-spreadsheet-container {
                 overflow-x: auto !important; -webkit-overflow-scrolling: touch;
-                border: 1px solid var(--border); border-radius: 12px; background: #ffffff;
+                border: 1px solid var(--border); border-radius: 6px; background: #ffffff;
             }
             .dash-spreadsheet-container .dash-spreadsheet-inner th,
             .dash-spreadsheet-container .dash-spreadsheet-inner td {
@@ -7707,7 +7703,7 @@ app.index_string = '''
             .previous-next-container { padding: 10px 4px 0; }
             .previous-next-container button {
                 border: 1px solid var(--border) !important; background: #ffffff !important;
-                border-radius: 8px !important; min-width: 34px; min-height: 30px; cursor: pointer;
+                border-radius: 5px !important; min-width: 34px; min-height: 30px; cursor: pointer;
             }
             .previous-next-container .page-number { font-weight: 600; color: var(--muted); }
 
@@ -7729,13 +7725,13 @@ app.index_string = '''
             .lineup-list li::marker { color: #00813f; font-size: 1.15em; }
 
             /* Player headshots — keep the box stable while fallbacks resolve */
-            .player-photo { object-fit: cover; background: #efeaf3; border-radius: 8px; }
+            .player-photo { object-fit: cover; background: #efeaf3; border-radius: 5px; }
 
             /* ================================================================
                HOME
             ================================================================ */
             .home-hero {
-                position: relative; overflow: hidden; border-radius: 20px; color: #ffffff;
+                position: relative; overflow: hidden; border-radius: 6px; color: #ffffff;
                 padding: 28px 28px 26px; margin: 4px 0 20px;
                 background: radial-gradient(120% 140% at 100% 0%, rgba(4, 245, 255, 0.28) 0%, rgba(4, 245, 255, 0) 45%),
                             radial-gradient(90% 120% at 0% 100%, rgba(0, 255, 135, 0.22) 0%, rgba(0, 255, 135, 0) 50%),
@@ -7744,20 +7740,20 @@ app.index_string = '''
             }
             .home-hero-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; align-items: flex-end; }
             .home-eyebrow {
-                font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+                font-size: 13px; font-weight: 700;
                 color: var(--green); margin: 0 0 8px;
             }
             .home-hero h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.025em; margin: 0; font-weight: 800; }
             .home-hero-sub { color: rgba(255, 255, 255, 0.78); font-size: 15px; margin: 8px 0 0; }
             .home-countdown {
                 background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(255, 255, 255, 0.16);
-                border-radius: 14px; padding: 12px 16px; text-align: right; min-width: 170px;
+                border-radius: 6px; padding: 12px 16px; text-align: right; min-width: 170px;
             }
             .home-countdown-num { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
-            .home-countdown-lbl { font-size: 12.5px; color: rgba(255, 255, 255, 0.72); }
+            .home-countdown-lbl { font-size: 13px; color: rgba(255, 255, 255, 0.72); }
             .home-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
             .home-action {
-                border: 0; border-radius: 999px; padding: 10px 16px; font-size: 14px; font-weight: 700;
+                border: 0; border-radius: 5px; padding: 10px 16px; font-size: 14px; font-weight: 700;
                 cursor: pointer; background: rgba(255, 255, 255, 0.12); color: #ffffff;
                 border: 1px solid rgba(255, 255, 255, 0.18); transition: background 0.15s;
             }
@@ -7767,11 +7763,11 @@ app.index_string = '''
 
             .tile-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 28px; }
             .tile {
-                background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+                background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
                 padding: 16px 18px; box-shadow: var(--shadow); min-width: 0;
             }
             .tile-label {
-                font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+                font-size: 13px; font-weight: 700;
                 color: var(--muted); margin: 0 0 6px;
             }
             .tile-value { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; color: var(--brand); }
@@ -7788,7 +7784,7 @@ app.index_string = '''
 
             .model-strip {
                 display: grid; grid-template-columns: 1.3fr repeat(3, minmax(0, 1fr)); gap: 0;
-                background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+                background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
                 box-shadow: var(--shadow); margin-bottom: 28px; overflow: hidden;
             }
             .model-strip > div { padding: 16px 18px; border-left: 1px solid var(--border); min-width: 0; }
@@ -7802,15 +7798,14 @@ app.index_string = '''
             .people-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 28px; }
             .person {
                 display: flex; gap: 14px; align-items: center; background: var(--surface);
-                border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px;
+                border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px;
                 box-shadow: var(--shadow); min-width: 0;
             }
             .person img { width: 54px; height: 68px; flex: 0 0 auto; }
             .person-body { min-width: 0; flex: 1 1 auto; }
             .person-tag {
-                display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
-                text-transform: uppercase; color: var(--brand); background: rgba(0, 255, 135, 0.22);
-                padding: 3px 8px; border-radius: 999px; margin-bottom: 6px;
+                display: inline-block; font-size: 13px; font-weight: 700; color: var(--brand); background: rgba(0, 255, 135, 0.22);
+                padding: 3px 8px; border-radius: 5px; margin-bottom: 6px;
             }
             .person-name { font-size: 17px; font-weight: 800; color: var(--brand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             .person-meta { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -7823,28 +7818,27 @@ app.index_string = '''
             .person-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 
             .chip-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 28px; }
-            .chip-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; box-shadow: var(--shadow); }
+            .chip-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; box-shadow: var(--shadow); }
             .chip-name { font-weight: 700; font-size: 14px; color: var(--brand); }
             .chip-num { font-size: 22px; font-weight: 800; color: var(--brand); margin-top: 2px; }
-            .chip-sub { font-size: 12.5px; color: var(--muted); }
-            .chip-bar { height: 6px; border-radius: 999px; background: #f0eaf3; margin-top: 10px; overflow: hidden; }
-            .chip-bar > div { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--green), var(--cyan)); }
+            .chip-sub { font-size: 13px; color: var(--muted); }
+            .chip-bar { height: 6px; border-radius: 5px; background: #f0eaf3; margin-top: 10px; overflow: hidden; }
+            .chip-bar > div { height: 100%; border-radius: 5px; background: linear-gradient(90deg, var(--green), var(--cyan)); }
 
             /* ================================================================
                MODEL LAB
             ================================================================ */
             .lab-verdict {
-                background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--green);
-                border-radius: 16px; box-shadow: var(--shadow); padding: 18px 22px; margin-bottom: 16px;
+                background: var(--surface); border: 1px solid var(--border);
+                border-radius: 6px; box-shadow: var(--shadow); padding: 18px 22px; margin-bottom: 16px;
             }
-            .lab-verdict.behind { border-left-color: var(--cyan); }
             .lab-verdict h2 { margin: 2px 0 6px; font-size: 24px !important; }
             .lab-verdict-text { margin: 0; color: var(--muted); font-size: 15px; max-width: 900px; }
             .lab-verdict .lab-note { margin-top: 10px; }
             .vs-row { display: flex; gap: 8px; margin: 8px 0; }
-            .vs-side { flex: 1 1 0; min-width: 0; border-radius: 12px; padding: 8px 10px; background: var(--surface-2); }
+            .vs-side { flex: 1 1 0; min-width: 0; border-radius: 6px; padding: 8px 10px; background: var(--surface-2); }
             .vs-side.win { background: #e6fff2; }
-            .vs-who { font-size: 12px; font-weight: 700; color: var(--muted); }
+            .vs-who { font-size: 13px; font-weight: 700; color: var(--muted); }
             .vs-num { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; color: var(--brand); line-height: 1.2; }
             .vs-side.win .vs-num { color: var(--green-ink); }
             .lab-card-head {
@@ -7857,17 +7851,17 @@ app.index_string = '''
             .lab-controls { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
             .lab-search { width: 220px; height: 38px; padding: 0 12px; font-size: 14px; }
             .lab-note { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
-            .lab-warn { background: #fff8e1; color: #7a5600; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
+            .lab-warn { background: #fff8e1; color: #7a5600; border-radius: 6px; padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
             .lab-empty {
-                background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 16px;
+                background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 6px;
                 padding: 30px 24px; text-align: center; margin-bottom: 14px;
             }
             .lab-empty-title { font-size: 21px; font-weight: 800; color: var(--brand); margin: 4px 0 8px; letter-spacing: -0.01em; }
             .lab-empty-text { color: var(--muted); max-width: 640px; margin: 0 auto; }
             /* Segmented control (radio buttons shown as a two-way switch) */
-            .seg { display: inline-flex; background: #f1ecf4; border-radius: 12px; padding: 4px; gap: 4px; max-width: 100%; }
+            .seg { display: inline-flex; background: #f1ecf4; border-radius: 6px; padding: 4px; gap: 4px; max-width: 100%; }
             .seg label {
-                display: inline-flex !important; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px;
+                display: inline-flex !important; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 5px;
                 font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; white-space: nowrap;
             }
             @supports selector(:has(*)) {
@@ -7882,24 +7876,24 @@ app.index_string = '''
             .tp-field.tp-narrow { flex: 0 1 140px; }
             .tp-field.tp-auto { flex: 0 0 auto; }
             .tp-field.tp-id { flex: 0 1 190px; }          /* team and league IDs: short on a wide screen */
-            .tp-verdict { border-radius: 14px; padding: 14px 18px; margin: 14px 0 12px; }
+            .tp-verdict { border-radius: 6px; padding: 14px 18px; margin: 14px 0 12px; }
             .tp-verdict.good { background: #e6fff2; color: var(--green-ink); }
             .tp-verdict.meh { background: #fff8e1; color: #7a5600; }
             .tp-verdict.bad { background: #fde8ef; color: var(--danger-ink, #c4003f); }
             .tp-verdict-title { font-size: 19px; font-weight: 800; letter-spacing: -0.01em; }
             .tp-verdict-sub { font-size: 14px; margin-top: 3px; color: var(--text); opacity: 0.85; }
             .tp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-            .tp-side { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; min-width: 0; }
-            .tp-side .tag { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+            .tp-side { border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; min-width: 0; }
+            .tp-side .tag { font-size: 13px; font-weight: 800; }
             .tp-side.out .tag { color: var(--accent); }
             .tp-side.in .tag { color: var(--green-ink); }
             .tp-side .nm { font-size: 18px; font-weight: 800; color: var(--brand); margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             .tp-side .meta { font-size: 13px; color: var(--muted); }
             .tp-side .big { font-size: 24px; font-weight: 800; color: var(--brand); margin-top: 6px; }
             .tp-side .big span { font-size: 13px; font-weight: 600; color: var(--muted); }
-            .tp-flag { font-size: 12.5px; margin-top: 6px; padding: 4px 8px; border-radius: 8px; background: #fff8e1; color: #7a5600; display: inline-block; }
+            .tp-flag { font-size: 13px; margin-top: 6px; padding: 4px 8px; border-radius: 5px; background: #fff8e1; color: #7a5600; display: inline-block; }
             .tp-weeks { width: 100%; border-collapse: collapse; font-size: 14px; }
-            .tp-weeks th { text-align: left; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 6px; border-bottom: 1px solid var(--border); }
+            .tp-weeks th { text-align: left; font-size: 13px; color: var(--muted); padding: 8px 6px; border-bottom: 1px solid var(--border); }
             .tp-weeks td { padding: 9px 6px; border-bottom: 1px solid #f1ecf3; vertical-align: top; }
             .tp-weeks td.num { font-weight: 700; white-space: nowrap; }
             .tp-weeks td.win { background: #e6fff2; color: var(--green-ink); }
@@ -7923,7 +7917,7 @@ app.index_string = '''
                        flex-direction: column; align-items: center; width: 56px; }
             .mt-lab { font-size: 13px; font-weight: 700; color: var(--muted); line-height: 18px; }
             .mt-tick { width: 3px; height: 18px; border-radius: 2px; background: #b3a9bc; margin: 6px 0; }
-            .mt-pts { font-size: 12.5px; color: var(--muted); }
+            .mt-pts { font-size: 13px; color: var(--muted); }
             .mt-mark.next .mt-lab { color: var(--brand); font-size: 14px; }
             .mt-mark.next .mt-tick { background: var(--brand); }
             .mt-mark.quiet .mt-lab, .mt-mark.quiet .mt-pts { visibility: hidden; }
@@ -7936,40 +7930,40 @@ app.index_string = '''
                       white-space: nowrap; }
             .haul-row { margin: 4px 0 14px; }
             .haul-table td { vertical-align: top; }
-            .haul-names { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+            .haul-names { font-size: 13px; color: var(--muted); font-weight: 500; margin-top: 2px; }
 
             @media (max-width: 700px) { .mr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-            .tp-weeks .fx { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
+            .tp-weeks .fx { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }
             .tp-hint { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
             .dash-table-container td.dash-cell { font-variant-numeric: tabular-nums; }
             .dash-table-container .column-header--hide { display: none !important; }
             .dash-table-container .show-hide { display: inline-block; margin: 0 0 10px; font: 600 13.5px inherit;
-                border: 1px solid #d3ccda; border-radius: 8px; padding: 8px 12px; background: #fff;
+                border: 1px solid #d3ccda; border-radius: 5px; padding: 8px 12px; background: #fff;
                 color: var(--brand); cursor: pointer; }
             .page-intro .filter-bar { margin: 16px 0 0; }
             .page-intro .page-how { margin-top: 10px; }
             .card-h { margin: 0 0 4px; font-size: 1.17em; color: var(--brand); }
             .card-h + .dash-table-container, .card-h + .dash-graph, .card-h + div { margin-top: 12px; }
             .card-p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
-            .filter-bar { background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 16px;
+            .filter-bar { background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 6px;
                           padding: 16px 18px; margin-bottom: 20px; box-shadow: var(--shadow); }
             /* No up/down arrows on number boxes, on any page */
             input[type=number] { -moz-appearance: textfield; appearance: textfield; }
             input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button {
                 -webkit-appearance: none; appearance: none; margin: 0; }
             .f-label { display: block; font-weight: 600; font-size: 13.5px; margin-bottom: 6px; color: var(--text, #1c1221); }
-            .f-input { width: 100%; box-sizing: border-box; height: 38px; padding: 0 10px; border-radius: 8px;
+            .f-input { width: 100%; box-sizing: border-box; height: 38px; padding: 0 10px; border-radius: 5px;
                        border: 1px solid #d3ccda; font: inherit; }
-            .pending-note { background: #fff7e0; border: 1px solid #f0d58a; color: #5c4400; border-radius: 10px;
+            .pending-note { background: #fff7e0; border: 1px solid #f0d58a; color: #5c4400; border-radius: 6px;
                             padding: 10px 14px; font-size: 14px; font-weight: 600; margin: 0 0 14px; }
             .pt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
                       padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
             .pt-row .o { color: #c0264f; font-weight: 600; } .pt-row .i { color: var(--green-ink); font-weight: 600; }
-            .pt-del { border: 1px solid var(--border-strong); background: #fff; border-radius: 8px; min-width: 40px;
+            .pt-del { border: 1px solid var(--border-strong); background: #fff; border-radius: 5px; min-width: 40px;
                       min-height: 36px; cursor: pointer; font-size: 16px; color: var(--muted); }
             .pt-msg { font-size: 14px; margin: 10px 0 0; font-weight: 600; }
             .tp-cmp { flex: 0 0 auto; border: 1px solid var(--border-strong); background: #ffffff; color: var(--brand);
-                      border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
+                      border-radius: 5px; padding: 6px 12px; font-weight: 700; font-size: 13px; cursor: pointer; }
             .tp-cmp:hover { border-color: var(--brand); }
             .tpn-id { display: flex; align-items: center; gap: 8px; }
             .tpn-id .f-input { width: 130px; }
@@ -7980,14 +7974,14 @@ app.index_string = '''
             .tpn-facts b { display: block; font-size: 20px; font-weight: 800; color: var(--brand); }
             .tpn-facts span { font-size: 13px; color: var(--muted); }
             .tpn-line { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid #f1ecf3; font-size: 15px; line-height: 1.5; }
-            .tpn-line .pos { flex: 0 0 38px; color: var(--muted); font-size: 12px; font-weight: 700; padding-top: 2px; }
+            .tpn-line .pos { flex: 0 0 38px; color: var(--muted); font-size: 13px; font-weight: 700; padding-top: 2px; }
             .tpn-line .p { white-space: nowrap; }
             .tpn-line .new { color: var(--green-ink); font-weight: 700; }
             .tpn-made { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
             .tpn-q { font-weight: 700; color: var(--brand); }
             .tpn-made .tp-controls { margin-top: 10px; }
             .tpn-add { min-height: 38px; padding: 0 22px; }
-            .tpn-now { border-radius: 14px; padding: 18px 20px; margin-top: 18px; background: #f7f3f9; }
+            .tpn-now { border-radius: 6px; padding: 18px 20px; margin-top: 18px; background: #f7f3f9; }
             .tpn-now.act { background: #e9fbf2; }
             .tpn-now .k { font-size: 13px; font-weight: 700; color: var(--muted); }
             .tpn-now .t { font-size: 22px; font-weight: 800; color: var(--brand); letter-spacing: -0.01em; margin: 2px 0 4px; }
@@ -8029,16 +8023,16 @@ app.index_string = '''
 
             /* Chip Planner */
             .cp-status { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
-            .cp-pill { border-radius: 999px; padding: 6px 12px; font-size: 13.5px; font-weight: 600; }
+            .cp-pill { border-radius: 5px; padding: 6px 12px; font-size: 13.5px; font-weight: 600; }
             .cp-pill.ok { background: #e6fff2; color: var(--green-ink); }
             .cp-pill.used { background: #f1ecf4; color: var(--muted); text-decoration: line-through; }
             .cp-pill.used b { text-decoration: none; }
             .cp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-            .cp-card { border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; min-width: 0; }
+            .cp-card { border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; min-width: 0; }
             .cp-card.done { background: var(--surface-2); opacity: 0.75; }
             .cp-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
             .cp-name { font-size: 16px; font-weight: 800; color: var(--brand); }
-            .cp-badge { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+            .cp-badge { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 5px; white-space: nowrap; }
             .cp-badge.ok { background: #e6fff2; color: var(--green-ink); }
             .cp-badge.used { background: #f1ecf4; color: var(--muted); }
             .cp-call { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
@@ -8050,13 +8044,13 @@ app.index_string = '''
             .cp-set { font-size: 15px; font-weight: 700; margin: 18px 0 2px; padding-top: 14px;
                       border-top: 1px solid var(--border); color: var(--brand); }
             .cp-timeline .cp-split { border-left: 2px solid var(--brand); }
-            .cp-alerts { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 4px 0 8px; }
+            .cp-alerts { border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; margin: 4px 0 8px; }
             .cp-alerts.has { border-color: #f0c36d; background: #fffaf0; }
             .cp-alert-head, .cp-boost-head { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
             .cp-alerts ul, .cp-boost ul { margin: 4px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }
             .cp-alerts li.blank b { color: var(--muted); }
             .cp-alerts li.note { color: var(--muted); list-style: none; margin-left: -18px; margin-top: 4px; }
-            .cp-boost { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #f3fbf6;
+            .cp-boost { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: #f3fbf6;
                         border: 1px solid #cdebd8; }
             .cp-dgw { color: #8a5a00; font-weight: 600; }
             .cp-set.first { margin-top: 4px; padding-top: 0; border-top: none; }
@@ -8087,7 +8081,7 @@ app.index_string = '''
                 }
                 .sec-btn {
                     flex: 1 1 0; min-width: 0; min-height: 0; height: 54px; gap: 3px;
-                    padding: 4px 0; border-radius: 12px; font-size: 11px;
+                    padding: 4px 0; border-radius: 6px; font-size: 13px;
                 }
                 .sec-ico { width: 50px; height: 28px; }
                 .sec-ico::before { width: 20px; height: 20px; }
@@ -8129,7 +8123,7 @@ app.index_string = '''
                 .model-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
                 .model-strip > div:first-child { grid-column: 1 / -1; border-bottom: 1px solid var(--border); }
                 .model-strip > div:nth-child(2) { border-left: 0; }
-                .home-hero { padding: 22px 18px 20px; border-radius: 18px; }
+                .home-hero { padding: 22px 18px 20px; border-radius: 6px; }
                 .home-hero h1 { font-size: 27px; }
                 .home-countdown { text-align: left; }
             }
@@ -8139,12 +8133,12 @@ app.index_string = '''
             ================================================================ */
             @media (max-width: 700px) {
                 .hdr-row { padding: 0 12px; gap: 8px; }
-                .hdr-logo { height: 34px; width: 34px; border-radius: 9px; }
+                .hdr-logo { height: 34px; width: 34px; border-radius: 5px; }
                 .hdr-left { gap: 10px; }
                 .hdr-long { display: none; }
                 .hdr-short { display: inline; }
                 .hdr-title { font-size: 16.5px; }
-                .hdr-sub { font-size: 10px; margin-top: 2px; }
+                .hdr-sub { font-size: 13px; margin-top: 2px; }
                 .hdr-texts {
                     flex-direction: column; align-items: flex-end; gap: 1px; padding: 0;
                     background: none; border: 0; line-height: 1.25;
@@ -8152,7 +8146,7 @@ app.index_string = '''
                 .hdr-dot, .hdr-sep { display: none; }
                 .hdr-gw { font-size: 13px; }
                 .hdr-updated {
-                    font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis;
+                    font-size: 13px; max-width: 150px; overflow: hidden; text-overflow: ellipsis;
                 }
             }
 
@@ -8165,7 +8159,7 @@ app.index_string = '''
                 .dash-header, .dash-spreadsheet-container th { padding: 7px 6px !important; font-size: 10px !important; }
                 .tile { padding: 13px 14px; }
                 .tile-value { font-size: 23px; }
-                .tile-label { font-size: 11px; }
+                .tile-label { font-size: 13px; }
                 .people-grid { grid-template-columns: 1fr; }
                 .vs-num { font-size: 20px; }
                 .vs-side { padding: 7px 8px; }
@@ -8181,7 +8175,201 @@ app.index_string = '''
             @media (max-width: 360px) {
                 .hdr-title { font-size: 15px; }
                 .hdr-updated { max-width: 120px; }
-                .sec-btn { font-size: 10px; }
+                .sec-btn { font-size: 13px; }
+            }
+        
+            /* ================================================================
+               HOUSE STYLE
+               One purple band carries the header, tabs and page title edge to
+               edge; below it the page is white and sections are divided by
+               rules, not boxes. Archivo, condensed and heavy for titles and
+               figures, normal width for everything you read.
+            ================================================================ */
+            :root { --rail-w: 0px; --cond: 78%; --band-2: #4a0b50; }
+            .page-intro > h3:first-child, .home-hero h1, .home-countdown-num, .tile-value, .person-name, .chip-num,
+            .vs-num, .model-pair b, .lab-verdict h2, .tpn-now .t, .wk-item .t, .tpn-facts b, .cp-call, .hdr-title,
+            #content-area h2, .wk-head h3 { font-stretch: var(--cond); letter-spacing: 0 !important; }
+            .tile-value, .chip-num, .vs-num, .dash-cell, .person-stat b { font-variant-numeric: tabular-nums; }
+
+            /* Header: name, sections, next deadline */
+            .hdr-row { padding: 0 28px; }
+            .hdr-logo { height: 36px; width: 36px; border-radius: 5px; }
+            .hdr-title { font-size: 25px; font-weight: 800; line-height: 1; }
+            .hdr-texts { flex-direction: column; align-items: flex-end; gap: 2px; padding: 0; background: none; border: 0; }
+            .hdr-gw { font-size: 15px; font-weight: 700; }
+            .hdr-updated { font-size: 13px; }
+            @media (min-width: 901px) {
+                #sidebar {
+                    position: fixed; top: 0; left: 290px; z-index: 1001; width: auto; height: var(--hdr-h);
+                    flex-direction: row; align-items: stretch; gap: 0; padding: 0; background: none; border: 0; overflow: visible;
+                }
+                .sec-btn {
+                    width: auto; min-height: 0; padding: 0 17px; border-radius: 0; color: rgba(255, 255, 255, 0.72);
+                    font-size: 16px; font-weight: 600; position: relative;
+                }
+                .sec-ico { display: none; }
+                .sec-btn:hover { background: var(--band-2); color: #ffffff; }
+                .sec-btn.active { color: var(--green); font-weight: 700; }
+            }
+            @media (min-width: 901px) and (max-width: 1100px) {
+                .sec-btn { padding: 0 11px; font-size: 15px; }
+                .hdr-title { font-size: 21px; }
+                #sidebar { left: 252px; }
+            }
+            #app-body { height: calc(100vh - var(--hdr-h)); height: calc(100dvh - var(--hdr-h)); }
+            .page-tabs { background: var(--brand); border-bottom: 0; border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 0; }
+            .tab-group, #content-area > div[id^="page-"], #stale-stats-banner { max-width: 1280px; }
+            .tab { color: rgba(255, 255, 255, 0.72); border-radius: 0; padding: 12px 0 10px; margin-right: 26px; font-size: 15px; }
+            .tab:hover { background: none; color: #ffffff; }
+            .tab.active { color: #ffffff; border-bottom-color: var(--green); }
+
+            /* The band: painted out to both edges of the screen */
+            #content-area { padding-top: 0; overflow-x: hidden; }
+            #content-area > div[id^="page-"] > div[style*="padding: 20px 0"] { padding-top: 0 !important; }
+            .page-intro, .home-hero { background: var(--brand); box-shadow: 0 0 0 100vmax var(--brand); clip-path: inset(0 -100vmax); }
+            .page-intro { padding: 34px 0 30px; margin-bottom: 0; color: #ffffff; }
+            .page-intro > :last-child { margin-bottom: 0; }
+            #home-content > div { padding-top: 0 !important; }
+            #content-area .page-intro > h3:first-child { font-size: clamp(38px, 5vw, 60px) !important; font-weight: 800; line-height: 1; color: #ffffff; }
+            .page-intro p, .page-intro li, .page-intro .tp-hint { color: rgba(255, 255, 255, 0.84) !important; font-size: 17px !important; max-width: 68ch; }
+            .page-intro strong { color: #ffffff; }
+            .page-intro .lab-how summary { color: #ffffff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.4); text-underline-offset: 4px; font-weight: 600; }
+            .page-intro .lab-how summary::after { content: none; }
+            .page-intro .lab-how p { font-size: 15.5px !important; }
+            .page-intro .filter-bar { background: none; border: 0; padding: 0; margin: 22px 0 0; }
+            .page-intro .f-label { color: #ffffff; }
+            #content-area .page-intro button.tp-go { background-color: var(--green) !important; color: var(--brand) !important; }
+            #content-area .page-intro button.tp-go:hover { background-color: #ffffff !important; filter: none; }
+            .page-intro .tp-hint { overflow-wrap: anywhere; }
+            .page-intro + div, .page-intro + .dash-loading, .home-hero + * { border-top: 0 !important; }
+
+            .ft-key { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 18px; font-size: 15px; }
+            .ft-key span { display: inline-flex; align-items: center; gap: 8px; } .ft-key i { width: 16px; height: 16px; display: inline-block; }
+
+            #mu-status:not(:empty), #sp-status:not(:empty) { padding-top: 24px; }
+
+            /* Controls */
+            .filter-bar { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 24px 0; margin-bottom: 0; }
+            .f-label { font-size: 14px; }
+            #content-area input[type="number"], #content-area input[type="text"], #content-area input[type="search"],
+            .Select-control { border-radius: 5px !important; }
+            #content-area button[style*="background-color: rgb(55, 0, 60)"] { border-radius: 5px !important; box-shadow: none; }
+            /* One height for everything on a control row, so it lines up */
+            #content-area .f-input, #content-area .tp-field input[type="number"], #content-area .tp-field input[type="search"],
+            #content-area .tp-field input[type="text"], .tp-field .Select-control, .tp-field .Select-input, .seg {
+                height: 42px !important; font-size: 16px !important; }
+            #content-area .tp-field input { padding: 0 12px !important; }
+            .tp-field .Select-placeholder, .tp-field .Select--single > .Select-control .Select-value { line-height: 40px !important; font-size: 16px; }
+            .tp-field .Select-multi-value-wrapper .Select-input, .tp-field .Select--multi .Select-control { height: auto !important; min-height: 42px; }
+            #content-area .tp-field button.tp-go, #content-area .tp-field button[style*="background-color: rgb(55, 0, 60)"], .tpn-add { height: 42px; padding: 0 22px !important; white-space: nowrap; }
+            .seg { background: none; border: 1px solid var(--border-strong); padding: 0; gap: 0; overflow: hidden; }
+            .seg label { border-radius: 0; padding: 0 14px; font-size: 15px; }
+            .seg label + label { border-left: 1px solid var(--border-strong); }
+            .seg label:has(input:checked) { background: var(--brand); color: #ffffff; box-shadow: none; }
+            .tp-cmp { border-color: var(--brand); }
+            .link-btn { font-size: 15px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+            .link-btn:hover { text-decoration-thickness: 2px; }
+
+            /* Sections, headings, tables */
+            #content-area h2 { font-size: 32px; line-height: 1.05; }
+            #content-area h3 { font-size: 21px; }
+            .card-p, .lab-card-head p, .tpn-sub, .section-head p { font-size: 15px; }
+            .dash-spreadsheet-container { border: 0; border-radius: 0; }
+            .dash-spreadsheet-container .dash-spreadsheet-inner th { border-bottom: 2px solid var(--brand) !important; }
+            .dash-spreadsheet-container .column-header--sort { color: #a895b0 !important; }
+            .previous-next-container button { border-radius: 5px !important; }
+
+            /* Home: the deadline, on a pitch */
+            .home-hero { border-radius: 0; margin: 0; padding: 48px 0 40px; overflow: visible; isolation: isolate; }
+            .home-hero::before {
+                content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%);
+                background: no-repeat 78% 50% / auto 250% url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 680 1050' fill='none' stroke='%236a2a72' stroke-width='5'><path d='M10 10h660v1030H10zM10 525h660M138 10v165h403V10M247 10v55h184V10M138 1040V875h403v165M247 1040v-55h184v55M266 175a91 91 0 0 0 147 0M266 875a91 91 0 0 1 147 0'/><circle cx='340' cy='525' r='91'/><circle cx='340' cy='525' r='5' fill='%236a2a72'/></svg>");
+            }
+            .home-hero-top { align-items: flex-end; }
+            .home-hero h1 { font-size: clamp(58px, 9.5vw, 128px); font-weight: 900; line-height: 0.86; }
+            .home-hero-sub { font-size: 19px; color: #ffffff; margin-top: 16px; }
+            .home-countdown { background: none; border: 0; padding: 0; }
+            .home-countdown-num { font-size: clamp(38px, 5vw, 64px); font-weight: 800; color: var(--green); line-height: 0.95; white-space: nowrap; }
+            .home-countdown-lbl { font-size: 15px; color: #ffffff; margin-top: 8px; }
+            .home-actions { gap: 10px 24px; margin-top: 34px; align-items: center; }
+            .home-action { background: none; border: 0; padding: 12px 0; font-size: 16px; font-weight: 600; text-decoration: underline; text-underline-offset: 5px; text-decoration-color: rgba(255, 255, 255, 0.45); }
+            .home-action:hover { background: none; text-decoration-color: #ffffff; }
+            .home-action.primary { padding: 13px 22px; border-radius: 5px; font-weight: 700; text-decoration: none; }
+            .home-action.primary:hover { background: #ffffff; filter: none; }
+
+            .tile-grid { gap: 0; margin: 0; padding: 34px 0; border-bottom: 1px solid var(--border); }
+            .tile { background: none; border: 0; border-left: 1px solid var(--border); border-radius: 0; padding: 0 24px; }
+            .tile:first-child { border-left: 0; padding-left: 0; }
+            .tile-label { font-size: 15px; font-weight: 500; margin-bottom: 4px; }
+            .tile-value { font-size: 44px; line-height: 1; }
+            .tile-sub { font-size: 14px; }
+            .section-head { margin: 44px 0 22px; }
+            .section-head h2 { font-size: 36px !important; }
+            .people-grid { gap: 34px 30px; margin-bottom: 20px; }
+            .person { border: 0; padding: 0; gap: 18px; background: none; align-items: stretch; }
+            .person img.player-photo, .person img { width: 104px !important; height: 124px !important; border-radius: 0; background: #eadff0; object-fit: cover; object-position: top; }
+            .person-body { display: flex; flex-direction: column; justify-content: center; border-top: 2px solid var(--brand); }
+            .person-tag { background: none; padding: 0; margin: 0 0 2px; font-size: 14px; font-weight: 500; color: var(--muted); }
+            .person-name { font-size: 29px; line-height: 1.08; }
+            .person-meta { font-size: 14px; }
+            .person-stat { font-size: 15px; } .person-stat b { font-size: 18px; }
+            .person.linked:hover .person-name { color: var(--accent); }
+            .person-link { font-size: 15px; }
+            .chip-row { gap: 30px; margin-bottom: 44px; }
+            .chip-tile { border: 0; padding: 0; background: none; }
+            .chip-name { font-size: 16px; } .chip-num { font-size: 34px; line-height: 1.1; } .chip-sub { font-size: 14px; }
+            .chip-bar { height: 10px; border-radius: 0; background: #eadff0; }
+            .chip-bar > div { border-radius: 0; background: var(--brand); }
+            .model-strip { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; margin: 0; padding: 28px 0; background: none; }
+            .model-strip > div { padding: 0 24px; } .model-strip > div:first-child { padding-left: 0; }
+            .model-verdict { font-size: 19px; line-height: 1.35; } .model-pair b { font-size: 34px; }
+
+            /* Model Lab, plans, This Week */
+            .lab-empty { margin-top: 34px; border: 0; background: var(--surface-2); padding: 44px 24px; }
+            .lab-empty-title { font-size: 34px; font-stretch: var(--cond); line-height: 1.05; }
+            .filter-bar .tp-controls + .tp-controls, .tp-controls + .tp-controls { margin-top: 18px; }
+            .lab-verdict { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 34px 0 28px; margin: 0; }
+            .lab-verdict h2 { font-size: 44px !important; line-height: 1; margin: 4px 0 10px; }
+            .lab-verdict-text { font-size: 17px; }
+            .vs-side { padding: 10px 12px; } .vs-num { font-size: 32px; line-height: 1.1; }
+            .wk-item { gap: 0; padding: 22px 0; } .wk-item .n { display: none; }
+            .wk-item .b { display: grid; grid-template-columns: 190px minmax(0, 1fr); column-gap: 24px; }
+            .wk-item .b > * { grid-column: 2; } .wk-item .b > .k { grid-column: 1; grid-row: 1; }
+            .wk-item .k { font-size: 16px; font-weight: 600; padding-top: 5px; }
+            .wk-item .t, .tpn-now .t { font-size: 32px; line-height: 1.08; }
+            .wk-item p, .tpn-now p { font-size: 16px; max-width: 70ch; }
+            .wk-head h3 { font-size: 36px !important; }
+            .tpn-facts b { font-size: 34px; line-height: 1.05; } .tpn-facts span { font-size: 14px; }
+            .cp-call { font-size: 30px; }
+            #app-footer { font-size: 13px; }
+
+            @media (max-width: 900px) {
+                #sidebar { background: #ffffff; -webkit-backdrop-filter: none; backdrop-filter: none; padding-top: 0; border-top: 1px solid var(--border-strong); }
+                .sec-btn { border-radius: 0; border-top: 3px solid transparent; font-size: 12px; height: 56px; }
+                .sec-btn.active { border-top-color: var(--accent); color: var(--brand); }
+                .sec-btn.active .sec-ico { background: none; }
+                .sec-ico { height: 24px; }
+                #content-area { padding-top: 0; padding-left: 16px; padding-right: 16px; }
+                .page-tabs { padding: 0 16px; } .tab { margin-right: 22px; padding: 12px 0 9px; }
+                .page-intro { padding: 24px 0 24px; } .page-intro p, .page-intro li, .page-intro .tp-hint { font-size: 16px !important; }
+                .home-hero { padding: 30px 0 28px; } .home-hero-top { align-items: flex-start; flex-direction: column; gap: 22px; }
+                .home-hero::before { background-position: 180% 50%; background-size: auto 150%; }
+                .home-actions { margin-top: 24px; gap: 4px 22px; } .home-action.primary { flex: 1 1 100%; }
+                .tile-grid { grid-template-columns: 1fr 1fr; padding: 24px 0 8px; row-gap: 20px; }
+                .tile, .tile:first-child { padding: 0 14px 0 0; border-left: 0; margin-bottom: 14px; }
+                .tile-value { font-size: 36px; }
+                .section-head { margin: 32px 0 18px; } .section-head h2 { font-size: 30px !important; }
+                .people-grid { gap: 22px; } .chip-row { gap: 24px 18px; }
+                .person img.player-photo, .person img { width: 88px !important; height: 104px !important; }
+                .model-strip > div { padding: 0 10px 0 0; border-left: 0; } .model-strip > div:first-child { padding-bottom: 0; margin-bottom: 14px; border-bottom: 0; }
+                .model-pair b { font-size: 27px; } .lab-verdict h2 { font-size: 34px !important; }
+                .wk-item .b { display: block; } .wk-item .t, .tpn-now .t { font-size: 28px; }
+                #content-area h3 { font-size: 20px !important; } #content-area .page-intro > h3:first-child { font-size: 42px !important; }
+            }
+            @media (max-width: 700px) {
+                .hdr-row { padding: 0 16px; } .hdr-logo { height: 32px; width: 32px; } .hdr-title { font-size: 22px; }
+                .hdr-gw { font-size: 14px; } .hdr-updated { font-size: 12px; max-width: none; }
+                .people-grid { grid-template-columns: 1fr; }
             }
         </style>
     </head>
@@ -8279,8 +8467,6 @@ def build_stat_card(title, value, subtitle=None, color=COLORS['primary'], image_
             'fontSize': '14px',
             'marginBottom': '8px',
             'fontWeight': '500',
-            'textTransform': 'uppercase',
-            'letterSpacing': '0.5px'
         }),
         html.H2(value, style={
             'color': color,
@@ -8902,17 +9088,14 @@ app.layout = html.Div([
                 html.Img(src="/assets/premier_league_logo.png", className='hdr-logo', alt=''),
                 html.Div([
                     html.Div([
-                        html.Span(f"Fantasy Premier League {SEASON['label']}", className='hdr-long'),
+                        html.Span("FPL Analytics Hub", className='hdr-long'),
                         html.Span(f"FPL {SEASON['label']}", className='hdr-short'),
                     ], className='hdr-title'),
-                    html.Div("Analytics Hub", className='hdr-sub'),
                 ], className='hdr-name'),
             ], className='hdr-left'),
             html.Div([
                 html.Div([
-                    html.Span(className='hdr-dot'),
                     html.Span(id='gw-status-text', className='hdr-gw'),
-                    html.Span("\u00b7", className='hdr-sep'),
                     html.Span(id='last-updated-text', className='hdr-updated'),
                 ], className='hdr-texts'),
                 # Home-screen app only (no Safari reload button there); CSS shows it
@@ -8921,7 +9104,6 @@ app.layout = html.Div([
             ], className='hdr-status'),
         ], className='hdr-row'),
     ], className='hdr'),
-    html.Div(className='fpl-stripe'),
 
     # Body: section rail (bottom bar on phones) + content
     html.Div([
@@ -9095,7 +9277,7 @@ html.Div(id='mu-validation'),
                                            options=[{'label': str(i), 'value': i} for i in range(1, 7)]),
                         ], className='tp-field tp-auto'),
                         html.Div([
-                            html.Label("Position (target lists)", className='f-label'),
+                            html.Label("Position", className='f-label'),
                             dcc.Dropdown(id='mu-position', options=[{'label': 'All', 'value': 'All'}] +
                                          [{'label': p, 'value': p} for p in ['DEF', 'MID', 'FWD']],
                                          value='All', clearable=False),
@@ -9105,10 +9287,10 @@ html.Div(id='mu-validation'),
                             dcc.Input(id='mu-minutes', type='number', value=DEF_MINS_LO, min=0, step=50,
                                       className='f-input'),
                         ], className='tp-field tp-narrow'),
-                    ], style={**CARD_STYLE, 'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end'}),
+                    ], className='filter-bar tp-controls'),
                     html.Div([
                         html.H3("Style Fit by Fixture", style={'color': COLORS['primary'], 'marginBottom': '4px'}),
-                        html.P("Green = the attacking team's style suits this opponent; red = it plays into the "
+                        html.P("Green = the attacking team's style suits this opponent; pink = it plays into the "
                                "opponent's strengths. Tags: Set pcs, Crosses, Central, Left/Right = attacking "
                                "down their own left/right. Hover for the numbers.",
                                style={'color': COLORS['text_light'], 'fontSize': '13px'}),
@@ -9269,7 +9451,7 @@ html.Div(id='mu-validation'),
                                       inputMode='numeric', className='f-input'),
                         ], className='tp-field tp-id'),
                         html.Div([
-                            html.Label("Compare with a rank (optional)",
+                            html.Label("Compare with a rank",
                                        className='f-label'),
                             dcc.Input(id='mr-target', type='number', placeholder='e.g. 100000', min=1, step=1,
                                       debounce=True, inputMode='numeric', className='f-input'),
@@ -9944,9 +10126,7 @@ html.Div(id='mu-validation'),
                                 html.Label("Gameweeks to show",
                                            className='f-label'),
                                 dcc.Input(id='fo-gws', type='number', value=6, min=1, max=38, step=1,
-                                          debounce=True,
-                                          style={'width': '100%', 'padding': '9px', 'borderRadius': '4px',
-                                                 'border': '1px solid #ccc'}),
+                                          debounce=True, className='f-input'),
                                 html.Div("Type any number from 1 to 38",
                                          style={'color': COLORS['text_light'], 'fontSize': '12px',
                                                 'marginTop': '4px'}),
@@ -9978,8 +10158,8 @@ html.Div(id='mu-validation'),
                                                       {'label': ' Worst run first', 'value': 'total_asc'},
                                                       {'label': ' Team name', 'value': 'name'}]),
                             ], className='tp-field'),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-start'})
-                    ], style=CARD_STYLE),
+                        ], className='tp-controls', style={'alignItems': 'flex-start'})
+                    ], className='filter-bar'),
 
                     html.Div([
                         dcc.Loading(
@@ -10011,21 +10191,10 @@ html.Div(id='mu-validation'),
                         "Every team's remaining fixtures, coloured by difficulty, with doubles and blanks marked.",
                         extra=[
                         html.Div([
-                            html.Span("■"),
-                            html.Span("FDR 1"),
-                            html.Span("■"),
-                            html.Span("FDR 2"),
-                            html.Span("■"),
-                            html.Span("FDR 3"),
-                            html.Span("■"),
-                            html.Span("FDR 4"),
-                            html.Span("■"),
-                            html.Span("FDR 5"),
-                            html.Span("■"),
-                            html.Span("Double GW"),
-                            html.Span("■"),
-                            html.Span("Blank GW"),
-                        ]),
+                            html.Span([html.I(style={'background': c}), t]) for c, t in (
+                                ('#4cc58e', "1, easiest"), ('#b9e6d0', "2"), ('#f1ebf4', "3"), ('#f4b3c8', "4"),
+                                ('#e76b93', "5, hardest"), ('#ffd15c', "Plays twice"), ('#c9c0cd', "No match"))
+                        ], className='ft-key'),
                         ],
                     ),
 
@@ -10511,7 +10680,7 @@ html.Div(id='mu-validation'),
                                "reorders players within about 1 point of each other. Ceiling ranks by the "
                                "chance of 15+ points. Bars run highest first; \u2605 (outlined bar) marks the top-ranked "
                                "captain after the ownership tiebreak (full order in the table below). "
-                               "Green = home, blue = away.",
+                               "Dark = home, light = away.",
                                style={'color': COLORS['text_light']}),
                         html.Div(id='cap-odds-note', style={'marginBottom': '8px'}),
                         dcc.Graph(id='cap-bar', config={'displayModeBar': False})
@@ -11208,21 +11377,15 @@ html.Div(id='xcs-form-note'),
                         # Row 1: Budget, Objective, Min minutes
                         html.Div([
                             html.Div([
-                                html.Label("Budget (£m)",
+                                html.Label("Budget (£75m to £110m)",
                                            className='f-label'),
                                 dcc.Input(
                                     id='sq-budget', type='number', min=75, max=110, step=0.1, value=100,
-                                    inputMode='decimal', placeholder='e.g. 100.0',
-                                    style={'width': '100%', 'padding': '8px', 'borderRadius': '4px',
-                                           'border': '1px solid #ccc', 'fontSize': '15px',
-                                           'boxSizing': 'border-box'}
+                                    inputMode='decimal', placeholder='e.g. 100.0', className='f-input'
                                 ),
-                                html.Div("75.0 to 110.0, in steps of 0.1",
-                                         style={'fontSize': '12px', 'color': COLORS['text_light'],
-                                                'marginTop': '4px'})
                             ], className='tp-field tp-narrow'),
                             html.Div([
-                                html.Label("Optimise For",
+                                html.Label("Optimise for",
                                            className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-objective',
@@ -11240,7 +11403,7 @@ html.Div(id='xcs-form-note'),
                                 )
                             ], className='tp-field tp-wide'),
                             html.Div([
-                                html.Label("Build toward chip GW (optional)",
+                                html.Label("Build towards a chip week",
                                            className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-chip-gw', options=[], placeholder='None',
@@ -11248,13 +11411,12 @@ html.Div(id='xcs-form-note'),
                                 )
                             ], className='tp-field'),
 
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end',
-                                  'marginBottom': '20px'}),
+                        ], className='tp-controls'),
 
                         # Row 2: Must include / Must exclude
                         html.Div([
                             html.Div([
-                                html.Label("Must Include (pin players)",
+                                html.Label("Must include",
                                            className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-must-include',
@@ -11269,7 +11431,7 @@ html.Div(id='xcs-form-note'),
                                 )
                             ], className='tp-field'),
                             html.Div([
-                                html.Label("Must Exclude (blacklist players)",
+                                html.Label("Must exclude",
                                            className='f-label'),
                                 dcc.Dropdown(
                                     id='sq-must-exclude',
@@ -11283,13 +11445,12 @@ html.Div(id='xcs-form-note'),
                                     placeholder='Search and select players to exclude...',
                                 )
                             ], className='tp-field'),
-                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'alignItems': 'flex-end',
-                                  'marginBottom': '20px'}),
+                        ], className='tp-controls'),
 
                         # Build button
                         html.Div([
                             html.Button(
-                                "Build Optimal Squad",
+                                "Build my squad",
                                 id='sq-build-btn',
                                 n_clicks=0,
                                 style={
@@ -11303,7 +11464,7 @@ html.Div(id='xcs-form-note'),
                                     'cursor': 'pointer',
                                 }
                             )
-                        ], style={'padding': '0 10px'}),
+                        ], style={'marginTop': '22px'}),
 
                     ], style=CARD_STYLE),
 
@@ -11369,9 +11530,9 @@ def render_stale_stats_banner(_n):
     return html.Div([
         html.Span("Pre-season", style={
             'backgroundColor': COLORS['warning'], 'color': '#3a2c00',
-            'padding': '4px 12px', 'borderRadius': '20px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%',
+            'padding': '4px 12px', 'borderRadius': '6px', 'display': 'inline-block', 'lineHeight': '1.35', 'maxWidth': '100%',
             'fontSize': '12px', 'fontWeight': '700',
-            'textTransform': 'uppercase', 'letterSpacing': '0.5px',
+            
             'marginRight': '12px', 'whiteSpace': 'nowrap', 'flexShrink': '0'
         }),
         html.Span([
@@ -11388,7 +11549,6 @@ def render_stale_stats_banner(_n):
     ], style={
         'display': 'flex', 'alignItems': 'flex-start', 'flexWrap': 'wrap', 'gap': '4px',
         'backgroundColor': '#fff8e1', 'border': '1px solid #ffe082',
-        'borderLeft': f"4px solid {COLORS['warning']}",
         'borderRadius': '8px', 'padding': '14px 18px', 'marginBottom': '20px'
     })
 
@@ -11649,22 +11809,24 @@ def update_refresh_status(n):
 def _refresh_status_text(n):
     """Check data freshness every 2 minutes. Trigger background refresh if stale."""
     check_and_refresh()
-    current_gw_now = DATA.get('current_gw')
-    if current_gw_now:
-        gw_text = [html.Span(current_gw_now['name'], className='hdr-long'),
-                   html.Span(f"GW{current_gw_now['id']}", className='hdr-short')]
+    # What you need from a header: when the next deadline is, and that the
+    # numbers are current
+    nxt, cur = DATA.get('next_gw') or {}, DATA.get('current_gw') or {}
+    dl = _uk_when(nxt.get('deadline_time'))
+    if dl and not _deadline_passed(nxt):
+        gw_text = [f"GW{nxt['id']} deadline ", html.Span(dl, className='hdr-long'),
+                   html.Span(re.sub(r' \d+ \w+,', '', dl), className='hdr-short')]
     else:
-        gw_text = "N/A"
+        gw_text = f"GW{cur['id']} in progress" if cur else "Season complete"
     last = DATA.get('last_refresh', 0)
     if last > 0:
         refresh_time = datetime.fromtimestamp(last, tz=ZoneInfo('Europe/London')).strftime('%H:%M')
-        age_mins = int((time.time() - last) / 60)
         if DATA.get('refreshing', False):
-            return gw_text, "Refreshing data..."
+            return gw_text, "Updating now"
         if not DATA.get('heavy_loaded', False):
-            return gw_text, f"Updated {refresh_time} ({age_mins}m ago) | Loading detailed stats..."
-        return gw_text, f"Updated {refresh_time} ({age_mins}m ago)"
-    return gw_text, "Loading..."
+            return gw_text, f"Updated {refresh_time}, more stats loading"
+        return gw_text, f"Updated {refresh_time}"
+    return gw_text, "Loading"
 
 
 def filter_data(position, team, max_price, min_minutes, positions_allowed=None):
@@ -11746,7 +11908,7 @@ def update_home_tab(n):
 
     gw_label = f"GW{current_gw_now['id']}" if current_gw_now else "This GW"
     return html.Div([
-        _home_hero(next_gw_now, current_gw_now, avg_gw, highest_gw),
+        _home_hero(next_gw_now),
         _home_model_strip(data.get('model_scoreboard') or {}),
         html.Div([
             _home_tile("Managers", f"{total_mgrs:,}", "Playing worldwide"),
@@ -11795,7 +11957,7 @@ def _countdown_text(deadline_utc, now=None):
     return f"{d}d {h}h {m}m" if d else (f"{h}h {m}m" if h else f"{m}m")
 
 
-def _home_hero(next_gw, current_gw, avg_gw, highest_gw):
+def _home_hero(next_gw):
     if next_gw:
         deadline = datetime.fromisoformat(next_gw['deadline_time'].replace('Z', '+00:00'))
         local = deadline.astimezone(ZoneInfo('Europe/London'))
@@ -11809,14 +11971,11 @@ def _home_hero(next_gw, current_gw, avg_gw, highest_gw):
         ], className='home-countdown')
     else:
         title, sub, countdown = "Season complete", "No more deadlines this season", None
-    last = (f" | {current_gw['name']}: Average: {avg_gw} pts | Highest: {highest_gw}"
-            if current_gw else "")
     return html.Div([
         html.Div([
             html.Div([
-                html.P("Next deadline" if next_gw else "Fantasy Premier League", className='home-eyebrow'),
                 html.H1(title),
-                html.P(sub + last, className='home-hero-sub'),
+                html.P(sub, className='home-hero-sub'),
             ]),
             countdown,
         ], className='home-hero-top'),
@@ -11837,7 +11996,7 @@ def _home_model_strip(board):
                 html.P("Model vs FPL's projections", className='tile-label'),
                 html.Div("Tracking has started. The first head-to-head appears once a gameweek with "
                          "saved projections has finished.", className='model-verdict'),
-                _home_jump("Model Lab →", 'model-lab'),
+                _home_jump("Model Lab", 'model-lab'),
             ], style={'gridColumn': '1 / -1'}),
         ], className='model-strip')
     gws = board['gws']
@@ -11860,7 +12019,7 @@ def _home_model_strip(board):
         html.Div([
             html.P(f"Model vs FPL | {gws} gameweek{'s' if gws != 1 else ''}", className='tile-label'),
             html.Div(verdict, className='model-verdict'),
-            _home_jump("Full scoreboard →", 'model-lab'),
+            _home_jump("Full scoreboard", 'model-lab'),
         ]),
         pair("Typical error", f"{board['rmse_model']:.2f}", f"{board['rmse_fpl']:.2f}", beats),
         pair("Top 10 picks", f"{board['top10_model']:.1f}", f"{board['top10_fpl']:.1f}",
@@ -11878,7 +12037,7 @@ def _home_tile(label, value, sub):
 def _home_section_head(title, sub, page=None, link=None):
     return html.Div([
         html.Div([html.H2(title), html.P(sub)]),
-        _home_jump(f"{link} →", page) if page else None,
+        _home_jump(link, page) if page else None,
     ], className='section-head')
 
 
@@ -11897,7 +12056,7 @@ def _home_person(player, tag, stat, page=None, link=None):
             html.Div(f"{player['team_name']} | {player['position']} | £{player['price']:.1f}m",
                      className='person-meta'),
             html.Div([html.Div(stat, className='person-stat'),
-                      _home_jump(f"{link} →", page, 'link-btn person-link') if page else None],
+                      _home_jump(link, page, 'link-btn person-link') if page else None],
                      className='person-foot'),
         ], className='person-body'),
     ], className='person' + (' linked' if page else ''))
@@ -12782,20 +12941,20 @@ def update_fixture_ticker(sort_by, num_gws, n):
     # Each band is centred on its integer; colour switches at (n + 0.5)/6.
     # All values guaranteed within [0, 1].
     colorscale = [
-        [0/6,    '#d0d0d0'],  # 0 BGW  (grey)
-        [0.5/6,  '#d0d0d0'],
-        [0.5/6,  '#00ff87'],  # 1 FDR1 (bright green)
-        [1.5/6,  '#00ff87'],
-        [1.5/6,  '#7dde9e'],  # 2 FDR2 (soft green)
-        [2.5/6,  '#7dde9e'],
-        [2.5/6,  '#ffc107'],  # 3 FDR3 (amber)
-        [3.5/6,  '#ffc107'],
-        [3.5/6,  '#ff7043'],  # 4 FDR4 (orange-red)
-        [4.5/6,  '#ff7043'],
-        [4.5/6,  '#dc3545'],  # 5 FDR5 (red)
-        [5.5/6,  '#dc3545'],
-        [5.5/6,  '#00bcd4'],  # 6 DGW  (cyan — distinct from FDR scale, readable with dark text)
-        [1.0,    '#00bcd4'],
+        [0/6,    '#c9c0cd'],  # 0 BGW  
+        [0.5/6,  '#c9c0cd'],
+        [0.5/6,  '#4cc58e'],  # 1 FDR1 
+        [1.5/6,  '#4cc58e'],
+        [1.5/6,  '#b9e6d0'],  # 2 FDR2 
+        [2.5/6,  '#b9e6d0'],
+        [2.5/6,  '#f1ebf4'],  # 3 FDR3 
+        [3.5/6,  '#f1ebf4'],
+        [3.5/6,  '#f4b3c8'],  # 4 FDR4 
+        [4.5/6,  '#f4b3c8'],
+        [4.5/6,  '#e76b93'],  # 5 FDR5 
+        [5.5/6,  '#e76b93'],
+        [5.5/6,  '#ffd15c'],  # 6 DGW  (gold: outside the green-to-pink scale)
+        [1.0,    '#ffd15c'],
     ]
 
     # Adaptive sizing: fewer columns = bigger, clearer cells. Past 15 columns
@@ -12848,8 +13007,8 @@ def update_fixture_ticker(sort_by, num_gws, n):
     if showing_all:
         title = "Fixture Ticker: Remainder of the Season"
     else:
-        title = (f"Fixture Ticker: Next {len(remaining_gws)} Gameweeks "
-                 f"(GW{remaining_gws[0]} to GW{remaining_gws[-1]})")
+        title = (f"Fixture Ticker: GW{remaining_gws[0]} to GW{remaining_gws[-1]}"
+                 if len(remaining_gws) > 1 else f"Fixture Ticker: GW{remaining_gws[0]}")
 
     return [fig, title]
 
@@ -12915,7 +13074,7 @@ def update_differentials(position, team, max_price, max_own, min_minutes, horizo
     bar_fig = go.Figure()
     bar_fig.add_trace(go.Bar(
         x=top_25['web_name'], y=top_25['_proj'],
-        marker_color=COLORS['accent'],
+        marker_color=COLORS['primary'],
         text=[f"{x:.1f}" for x in top_25['_proj']],
         textposition='outside',
         hovertemplate=('%{x}<br>Projected: %{y:.1f}<br>Own: %{customdata[0]:.1f}%<br>'
@@ -13061,7 +13220,7 @@ def update_captain(position, team, max_price, min_minutes, mode, _n):
         bar_fig.add_trace(go.Bar(
             x=[("\u2605 " if rk == 1 else "") + nm for nm, rk in zip(top_20['web_name'], top_20['_rank'])],
             y=top_20[rank_col],
-            marker_color=[COLORS['success'] if v == 'H' else COLORS['info']
+            marker_color=[COLORS['primary'] if v == 'H' else '#bfa3c9'
                           for v in top_20['next_venue']],
             marker_line=dict(color=[COLORS['primary'] if rk == 1 else 'rgba(0,0,0,0)'
                                     for rk in top_20['_rank']], width=2),
@@ -13507,8 +13666,8 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
         textfont={'size': 9 if compact else 11, 'family': FONT_FAMILY},
         hovertext=hover, hoverinfo='text',
         hoverlabel=dict(align='left', font=dict(size=12, family=FONT_FAMILY)),
-        colorscale=[[0, '#dc3545'], [0.35, '#ff7043'], [0.55, '#ffc107'],
-                    [0.75, '#7dde9e'], [1, '#00ff87']],
+        colorscale=[[0, '#ec86a8'], [0.25, '#f5bccf'], [0.5, '#f7f3f8'],
+                    [0.75, '#a9e0c5'], [1, '#4cc58e']],
         showscale=True,
         colorbar=dict(title=dict(text=unit, side='right'), thickness=12,
                       len=0.75, tickfont={'size': 10}),
@@ -13571,7 +13730,7 @@ def show_outlook_why(click, why):
             'color': COLORS['text_light'] if indent else COLORS['text_dark'],
             'marginBottom': '6px' if i == 0 else '2px'}))
     return html.Div(body, style={'backgroundColor': '#f8f9fa', 'border': '1px solid #e0e0e0',
-                                 'borderRadius': '10px', 'padding': '12px 14px'})
+                                 'borderRadius': '6px', 'padding': '12px 14px'})
 
 
 # --- PROJECTIONS ---
@@ -15004,19 +15163,19 @@ def load_my_squad(n_clicks, team_id, plan=None):
             if _mv:
                 bgw_cell.append(html.Span(f"SELL \u2192 {_mv['in_name']}", style={
                     'backgroundColor': COLORS['danger'], 'color': 'white',
-                    'padding': '2px 8px', 'borderRadius': '10px', 'display': 'inline-block',
+                    'padding': '2px 8px', 'borderRadius': '6px', 'display': 'inline-block',
                     'fontSize': '11px', 'fontWeight': '700', 'marginRight': '4px', 'whiteSpace': 'nowrap'
                 }))
             if 'BGW' in bgw_dgw:
                 bgw_cell.append(html.Span('BGW', style={
                     'backgroundColor': '#d0d0d0', 'color': '#555',
-                    'padding': '2px 6px', 'borderRadius': '10px',
+                    'padding': '2px 6px', 'borderRadius': '6px',
                     'fontSize': '11px', 'fontWeight': '600', 'marginRight': '4px'
                 }))
             if 'DGW' in bgw_dgw:
                 bgw_cell.append(html.Span('DGW', style={
                     'backgroundColor': COLORS['success'], 'color': COLORS['primary'],
-                    'padding': '2px 6px', 'borderRadius': '10px',
+                    'padding': '2px 6px', 'borderRadius': '6px',
                     'fontSize': '11px', 'fontWeight': '600', 'marginRight': '4px'
                 }))
 
@@ -15113,7 +15272,7 @@ def load_my_squad(n_clicks, team_id, plan=None):
             html.H4("Fitness Concerns",
                     style={'color': COLORS['danger_text'], 'marginBottom': '12px'}),
             html.Div(items)
-        ], style={**CARD_STYLE, 'borderLeft': f'4px solid {COLORS["danger"]}'})
+        ], style=CARD_STYLE)
 
     # --- Lineup advisor: optimal XI vs your picks + projected bench order ---
     lineup_section = html.Div()
@@ -16989,7 +17148,7 @@ def league_game_plan(entries, snapshots, my_id, my_snapshot, dfa, name_map, next
 def _rv_list_card(title, subtitle, items, accent):
     return html.Div([
         html.H4(title, style={'color': COLORS['primary'], 'marginBottom': '4px',
-                              'borderLeft': f'4px solid {accent}', 'paddingLeft': '10px'}),
+                              'borderTop': f'3px solid {accent}', 'paddingTop': '10px'}),
         html.P(subtitle, style={'color': COLORS['text_light'], 'fontSize': '13px', 'marginBottom': '12px'}),
         html.Ul([
             html.Li(item, style={'marginBottom': '6px', 'fontSize': '14px', 'color': COLORS['text_dark']})
@@ -17747,7 +17906,7 @@ def _matchup_heatmap(intel, data, gws, fixtures_by_team):
         text=[[c[1] for c in r[1]] for r in rows],
         customdata=[[c[2] for c in r[1]] for r in rows],
         texttemplate='%{text}', textfont=dict(size=11, color='#333333'),
-        colorscale=[[0, '#ef9a9a'], [0.5, '#f7f7f7'], [1, '#81c784']],
+        colorscale=[[0, '#f2a9c1'], [0.5, '#f7f3f8'], [1, '#96d9b8']],
         zmin=-25, zmax=25, zmid=0, showscale=False, xgap=2, ygap=2,
         hovertemplate='<b>%{y}</b> %{x}<br>%{customdata}<extra></extra>'))
     cell_w = 84 if len(gws) > 3 else 104
