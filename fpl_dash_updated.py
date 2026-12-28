@@ -8359,6 +8359,20 @@ app.index_string = '''
             .page-intro .tp-hint { overflow-wrap: anywhere; }
             .page-intro + div, .page-intro + .dash-loading { border-top: 0 !important; }
 
+            /* Whose team a page is for: one line, with the boxes folded away */
+            .idbar { padding: 18px 0; border-bottom: 1px solid var(--border); }
+            .idbar > summary { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; list-style: none; cursor: pointer; font-size: 16px; color: var(--brand); min-height: 24px; }
+            .idbar > summary::-webkit-details-marker { display: none; }
+            .idbar .chg { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; padding: 4px 0; }
+            .idbar[open] .chg { display: none; } .idbar-body { padding-top: 14px; }
+            .idbar .filter-bar { padding: 0; border: 0; } .idbar .tp-hint { margin-bottom: 0; }
+            .page-below > .idbar { padding-top: 0; } .page-below:has(.idbar) { padding-bottom: 0; }
+            .tpn-answer .tpn-now { margin-top: 0; } .tpn-answer:not(:has(.tpn-now)) > .link-btn { display: none; } .tpn-answer > .link-btn { margin-top: 18px; } #tp-made { scroll-margin-top: 16px; }
+            .page-below:has(.idbar) + div { border-top: 0 !important; margin-top: 0 !important; }
+            #cap-mine .tile-grid { padding: 4px 0 18px; } #cap-mine .tile:only-child { grid-column: 1 / -1; }
+            .mine-line { display: flex; align-items: center; gap: 8px; } span.mine-line { margin-top: 8px; font-weight: 600; color: var(--brand); }
+            .mine-key { width: 16px; height: 16px; background: #e9fbf2; box-shadow: inset 4px 0 0 #00c46a; display: inline-block; }
+
             .ft-key { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 18px; font-size: 15px; }
             .ft-key span { display: inline-flex; align-items: center; gap: 8px; } .ft-key i { width: 16px; height: 16px; display: inline-block; }
 
@@ -8411,6 +8425,9 @@ app.index_string = '''
             .hh-week > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); padding: 13px 0; border-top: 1px solid rgba(255, 255, 255, 0.2); }
             .hh-week dt { font-size: 15px; color: rgba(255, 255, 255, 0.78); padding-top: 4px; }
             .hh-week dd { margin: 0; }
+            .hh-week .warn .hh-t { color: #ffd23f; } .hh-week p.hh-ok { margin: 0; padding-top: 1px; font-size: 16px; }
+            .pl { position: relative; } .pl-flag { position: absolute; top: -5px; right: -5px; width: 14px; height: 14px; }
+            .pl-flag, .pitch-key i.doubt { background: #ffd23f; border-radius: 50%; border: 2px solid var(--brand); }
             .hh-t { font-size: 27px; font-weight: 800; font-stretch: var(--cond); line-height: 1.12; }
             .hh-week p { font-size: 15px; color: rgba(255, 255, 255, 0.84); margin: 4px 0 0; }
             .pitch-head { font-size: 16px; margin-bottom: 10px; } .pitch-head b { font-weight: 700; }
@@ -8509,7 +8526,7 @@ app.index_string = '''
                 .page-tabs { padding: 0 16px; } .tab { margin-right: 22px; padding: 12px 0 9px; }
                 .page-intro { padding: 14px 0 15px; } .page-intro p, .page-intro li { font-size: 15px !important; }
                 .home-hero { padding: 22px 0 26px; } .hh-right { margin-top: 26px; }
-                .hh-week > div { grid-template-columns: 78px minmax(0, 1fr); } .hh-t { font-size: 24px; }
+                .hh-week > div { grid-template-columns: 76px minmax(0, 1fr); column-gap: 12px; } .hh-t { font-size: 24px; }
                 .pitch { min-height: 350px; padding: 20px 6px; } .pl-n { font-size: 14px; } .pl { padding: 5px 2px 4px; }
                 .home-league { grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 30px 0 34px; }
                 .home-league h2 { font-size: 34px !important; } .home-league p { font-size: 17px; }
@@ -9172,6 +9189,15 @@ def _field(label, control, cls='tp-field'):
     return html.Div([html.Label(label, className='f-label'), control], className=cls)
 
 
+def _id_bar(page, *body):
+    """Whose team a page is for. The boxes fold away once the app knows (see
+    AUTO_LOAD); the summary says whose it is, with a way to change it."""
+    return html.Details([
+        html.Summary([html.Span("Your team", id=f'who-{page}', className='who'), html.Span("Change", className='chg')]),
+        html.Div(list(body), className='idbar-body'),
+    ], id=f'idbar-{page}', className='idbar', open=True)
+
+
 def _filter_bar(*fields):
     """The same filter bar on every page."""
     return html.Div(list(fields), className='tp-controls filter-bar')
@@ -9204,6 +9230,13 @@ def _table_polish(numeric_ids, hidden=()):
                                + [{'if': {'column_id': 'web_name'}, 'fontWeight': '600', 'minWidth': '120px'}],
         hidden_columns=list(hidden),
     )
+
+
+def _mine_rows(name_col):
+    """Table styles that pick out your own players (rows with mine = 1)."""
+    return [{'if': {'filter_query': '{mine} = 1'}, 'backgroundColor': '#e9fbf2'},
+            {'if': {'filter_query': '{mine} = 1', 'column_id': name_col}, 'boxShadow': 'inset 4px 0 0 #00c46a',
+             'fontWeight': '700'}]
 
 
 def _section_button(sec, label):
@@ -9253,6 +9286,7 @@ app.layout = html.Div([
     # Your FPL team ID, remembered on this device and filled in on every page that asks
     dcc.Store(id='saved-team-id', storage_type='local'),
     dcc.Store(id='saved-league-id', storage_type='local'),
+    dcc.Store(id='auto-loaded'), dcc.Store(id='mine-key'),
     dcc.Store(id='advice-log', storage_type='local'),
     dcc.Store(id='pending-transfers', storage_type='local'),
 
@@ -10840,7 +10874,7 @@ html.Div(id='mu-validation'),
                             html.Div([
                                 html.Label("Mode", className='f-label'),
                                 dcc.RadioItems(
-                                    id='cap-mode', className='seg', value='ev',
+                                    id='cap-mode', className='seg', value=None,
                                     options=[{'label': 'Protect', 'value': 'ev'},
                                              {'label': 'Chase', 'value': 'chase'},
                                              {'label': 'Ceiling (15+)', 'value': 'ceiling'}],
@@ -10852,8 +10886,7 @@ html.Div(id='mu-validation'),
                     html.Div([
                         html.H3("Best 20",
                                 style={'color': COLORS['primary'], 'marginBottom': '8px'}),
-                        html.P("Dark bars are at home, light bars away. The star is the pick once ownership has settled near-ties.",
-                               style={'color': COLORS['text_light']}),
+                        html.Div(id='cap-mine', style={'marginBottom': '10px'}),
                         html.Div(id='cap-odds-note', style={'marginBottom': '8px'}),
                         dcc.Graph(id='cap-bar', config={'displayModeBar': False})
                     ], style=CARD_STYLE),
@@ -10867,6 +10900,7 @@ html.Div(id='mu-validation'),
 
                     html.Div([
                         html.H4("Every player", className='card-h'),
+                        html.P([html.I(className='mine-key'), "Your players"], className='card-p mine-line'),
                         _table(
                             id='cap-table',
                             data=[],
@@ -10921,6 +10955,7 @@ html.Div(id='mu-validation'),
                             style_data=TABLE_STYLE_DATA,
                             style_data_conditional=[
                                 {'if': {'row_index': 'odd'}, 'backgroundColor': '#fafafa'},
+                                *_mine_rows('web_name'),
                                 {'if': {'filter_query': '{next_att_fdr} <= 2.3', 'column_id': 'next_att_fdr'},
                                  'backgroundColor': '#e6fff2'},
                                 {'if': {'filter_query': '{next_att_fdr} >= 3.7', 'column_id': 'next_att_fdr'},
@@ -11253,40 +11288,23 @@ html.Div(id='xcs-form-note'),
                 _page_heading("Transfer planner",
                               "What to do with your transfers this week, and what's likely to follow."),
 
-                # 1. The squad the plan is built on
-                html.Div([
+                _id_bar('transfer-planner',
                     html.Div([
-                        html.Div([html.H3("1. Check your team")]),
-                        html.Div([html.Label("Team ID", htmlFor='tp-team-id', className='tpn-idlab'),
-                                  dcc.Input(id='tp-team-id', type='number', placeholder='e.g. 1234567', debounce=True,
-                                            inputMode='numeric', className='f-input')], className='tpn-id'),
-                    ], className='lab-card-head'),
-                    dcc.Loading(html.Div(id='tp-team', children=html.P(
-                        "Enter your team ID to load your squad.", className='tp-hint')),
-                        type='circle', color=COLORS['primary']),
-                    html.Div([
-                        html.Div("Already made a transfer on the FPL site?", className='tpn-q'),
-                        html.P("FPL hides it until the deadline, so it won't be in the team above. Add it here.",
-                               className='tpn-sub'),
-                        html.Div([
-                            html.Div([html.Label("Player out", className='f-label'),
-                                      dcc.Dropdown(id='tp-pt-out', options=[], placeholder='Who you sold')],
-                                     className='tp-field'),
-                            html.Div([html.Label("Player in", className='f-label'),
-                                      dcc.Dropdown(id='tp-pt-in', options=[], placeholder='Who you bought')],
-                                     className='tp-field'),
-                            html.Div(html.Button("Add", id='tp-pt-add', n_clicks=0, className='tp-cmp tpn-add'),
-                                     className='tp-field tp-auto'),
-                        ], className='tp-controls'),
-                        html.Div(id='tp-apply-msg'),
-                        html.Div(id='tp-pt-list'),
-                    ], className='tpn-made'),
-                    dcc.Store(id='tp-pt-squad'),
-                ], style=CARD_STYLE),
+                        _field("FPL team ID", dcc.Input(id='tp-team-id', type='number', placeholder='e.g. 1234567', debounce=True,
+                                                        inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
+                    ], className='tp-controls'),
+                    html.P("Type it and press Enter. It's in the address of your Points page on the FPL site.",
+                           className='tpn-sub')),
 
-                # 2. The plan
+                # 1. The plan
                 html.Div([
-                    html.H3("2. Your plan", className='card-h'),
+                    dcc.Loading(html.Div(id='tp-plan-result'), type='circle', color=COLORS['primary']),
+                    html.Button("Already made a transfer? Add it", id='tp-made-jump', n_clicks=0, className='link-btn'),
+                ], className='tpn-answer', style=CARD_STYLE),
+
+                # 2. What the plan is told to do
+                html.Div([
+                    html.H3("Change the plan", className='card-h'),
                     html.Div([
                         html.Div([
                             html.Label("Weeks to plan", className='f-label'),
@@ -11298,7 +11316,7 @@ html.Div(id='xcs-form-note'),
                             dcc.RadioItems(id='tp-max-hits', className='seg', value=1,
                                            options=[{'label': 'Never', 'value': 0}, {'label': 'If worth it', 'value': 1}]),
                         ], className='tp-field tp-auto'),
-                        html.Div(html.Button("Plan my transfers", id='tp-plan-btn', n_clicks=0, className='tp-go',
+                        html.Div(html.Button("Update my plan", id='tp-plan-btn', n_clicks=0, className='tp-go',
                                              style={'backgroundColor': COLORS['primary'], 'color': 'white', 'border': 'none', 'padding': '11px 22px', 'fontSize': '15px', 'cursor': 'pointer', 'width': '100%'}), className='tp-field tp-auto'),
                     ], className='tp-controls'),
                     html.Details([
@@ -11340,7 +11358,32 @@ html.Div(id='xcs-form-note'),
                             ], className='tp-field tp-wide'),
                         ], className='tp-controls', style={'marginTop': '14px'}),
                     ], className='lab-how'),
-                    dcc.Loading(html.Div(id='tp-plan-result'), type='circle', color=COLORS['primary']),
+                ], style=CARD_STYLE),
+
+                # 3. The squad the plan is built on
+                html.Div([
+                    html.H3("Your team", className='card-h'),
+                    dcc.Loading(html.Div(id='tp-team', children=html.P(
+                        "Enter your team ID to load your squad.", className='tp-hint')),
+                        type='circle', color=COLORS['primary']),
+                    html.Div([
+                        html.Div("Already made a transfer on the FPL site?", className='tpn-q'),
+                        html.P("FPL hides it until the deadline, so it won't be in the team above. Add it here.",
+                               className='tpn-sub'),
+                        html.Div([
+                            html.Div([html.Label("Player out", className='f-label'),
+                                      dcc.Dropdown(id='tp-pt-out', options=[], placeholder='Who you sold')],
+                                     className='tp-field'),
+                            html.Div([html.Label("Player in", className='f-label'),
+                                      dcc.Dropdown(id='tp-pt-in', options=[], placeholder='Who you bought')],
+                                     className='tp-field'),
+                            html.Div(html.Button("Add", id='tp-pt-add', n_clicks=0, className='tp-cmp tpn-add'),
+                                     className='tp-field tp-auto'),
+                        ], className='tp-controls'),
+                        html.Div(id='tp-apply-msg'),
+                        html.Div(id='tp-pt-list'),
+                    ], id='tp-made', className='tpn-made'),
+                    dcc.Store(id='tp-pt-squad'),
                 ], style=CARD_STYLE),
 
                 # 3. Compare two players
@@ -11412,8 +11455,8 @@ html.Div(id='xcs-form-note'),
 
             # DEADLINE DASHBOARD PAGE
             html.Div(id='page-deadline', style={'display': 'none'}, children=[
-                _page_heading("This week", "One set of instructions for the gameweek. Run it on deadline day."),
-                html.Div([
+                _page_heading("This week", "One set of instructions for the gameweek. Look again on deadline day, in case the news has changed."),
+                _id_bar('deadline',
                     html.Div([
                         _field("FPL team ID", dcc.Input(id='dd-team-id', type='number', placeholder='e.g. 1234567',
                                                          inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
@@ -11426,8 +11469,7 @@ html.Div(id='xcs-form-note'),
                                                     'cursor': 'pointer', 'width': '100%'}),
                                  className='tp-field tp-auto'),
                     ], className='tp-controls'),
-                    html.P("The league ID is in the address of its standings page.", className='tpn-sub'),
-                ], style=CARD_STYLE),
+                    html.P("The league ID is in the address of its standings page.", className='tpn-sub')),
                 dcc.Loading(html.Div(id='dd-content'), type='circle', color=COLORS['primary']),
                 html.Div(id='dd-record'),
             ]),
@@ -11447,10 +11489,10 @@ html.Div(id='xcs-form-note'),
                         ]),
                         ],
                         extra=[
-                        _filter_bar(_field('League ID', dcc.Input(id='rv-league-id', type='number', placeholder='e.g. 123456', inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
+                        _id_bar('rivals', _filter_bar(_field('League ID', dcc.Input(id='rv-league-id', type='number', placeholder='e.g. 123456', inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
                                     _field('Your team ID (optional)', dcc.Input(id='rv-my-id', type='number', placeholder='e.g. 1234567', inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
                                     html.Div(html.Button('Load league', id='rv-load-btn', n_clicks=0, className='tp-go', style={'backgroundColor': COLORS['primary'], 'color': 'white', 'border': 'none', 'padding': '11px 22px', 'fontSize': '15px', 'cursor': 'pointer', 'width': '100%'}), className='tp-field tp-auto')),
-                        html.P("Your league ID is in the address of its standings page: fantasy.premierleague.com/leagues/123456/standings/c", className='tp-hint'),
+                        html.P("Your league ID is in the address of its standings page: fantasy.premierleague.com/leagues/123456/standings/c", className='tp-hint')),
                         ],
                     ),
 
@@ -11463,11 +11505,11 @@ html.Div(id='xcs-form-note'),
                     _page_heading('My squad',
                         "Your squad with form, fixtures and injury flags, and this week's transfer.",
                         extra=[
-                        _filter_bar(_field('FPL team ID', dcc.Input(id='squad-team-id-input', type='number', placeholder='e.g. 1234567',
+                        _id_bar('my-squad', _filter_bar(_field('FPL team ID', dcc.Input(id='squad-team-id-input', type='number', placeholder='e.g. 1234567',
                                                                          debounce=False, inputMode='numeric', className='f-input'), cls='tp-field tp-id'),
                                     html.Div(html.Button('Load my squad', id='squad-load-btn', n_clicks=0, className='tp-go', style={'backgroundColor': COLORS['primary'], 'color': 'white', 'border': 'none', 'padding': '11px 22px', 'fontSize': '15px', 'cursor': 'pointer', 'width': '100%'}), className='tp-field tp-auto')),
                         html.P("Your team ID is in the address of your Points page: "
-                               "fantasy.premierleague.com/entry/1234567/...", className='tp-hint'),
+                               "fantasy.premierleague.com/entry/1234567/...", className='tp-hint')),
                         ],
                     ),
 
@@ -12131,8 +12173,34 @@ def _home_title(next_gw):
                 f"{local.strftime('%H:%M')}"], className='home-hero-sub')]
 
 
+def flagged_players(ids):
+    """[(id, name, news, chance of playing 0-100)] for the injured, suspended
+    and doubtful among these players, the least likely to play first."""
+    dfa = DATA.get('df_active', pd.DataFrame())
+    if dfa is None or dfa.empty:
+        return []
+    mine = dfa[dfa['id'].isin([int(i) for i in ids])]
+    mine = mine.assign(_a=pd.to_numeric(mine.get('avail_pct'), errors='coerce').fillna(100))
+    return [(int(r.id), r.web_name, r.news or f'{r.avail_pct:.0f}% chance of playing', float(r.avail_pct))
+            for r in mine[mine['_a'] < 100].sort_values('_a').itertuples()]
+
+
+def _home_news(line):
+    """The Team news row: who in your squad might not play."""
+    bad = flagged_players(line['xi'] + line['bench'])
+    if not bad:
+        return html.Div([html.Dt("Team news"), html.Dd(html.P("Nobody in your squad is flagged.", className='hh-ok'))])
+    where = lambda i: "captain" if i == line['cap'] else "starting" if i in line['xi'] else "on your bench"
+    title = (f"{bad[0][1]} {'is out' if bad[0][3] <= 0 else 'is a doubt'}" if len(bad) == 1 else
+             f"{len(bad)} players flagged")
+    return html.Div([html.Dt("Team news"), html.Dd([
+        html.Div(title, className='hh-t'),
+        *[html.P([html.B(n) if len(bad) > 1 else None, f"{', ' if len(bad) > 1 else ''}{where(i)}: {news}"
+                  if len(bad) > 1 else f"{where(i).capitalize()}. {news}"]) for i, n, news, _ in bad]])], className='warn')
+
+
 def _home_week(got):
-    """Your transfer, captain and chip, as headlines."""
+    """Your transfer, captain and chip, as headlines, and who's a doubt."""
     q, chip, line = got
     now, name = q['plan']['weeks'][0], q['info']['web_name'].to_dict()
     pts = q['proj'][q['gws'][0]].to_dict()
@@ -12152,6 +12220,7 @@ def _home_week(got):
         row("Captain", name[line['cap']], f"{pts.get(line['cap'], 0):.1f} projected, before doubling. "
                                          f"Vice-captain {name.get(line['vice'], '-')}."),
         row("Chip", f"Play your {CHIP_LABELS[chip['chip']]}" if chip['chip'] else "Don't play one", None),
+        _home_news(line),
     ], className='hh-week')
 
 
@@ -12162,11 +12231,13 @@ def _home_pitch(got=None):
     q, chip, line = got
     info, pts = q['info'], q['proj'][q['gws'][0]].to_dict()
     new = set(q['plan']['weeks'][0]['in']) if not (chip['squad'] or chip['xi']) else set()
+    doubt = {i for i, *_ in flagged_players(line['xi'])}
     rows = []
     for ps in ('GKP', 'DEF', 'MID', 'FWD'):
         ids = sorted([i for i in line['xi'] if info.at[i, 'position'] == ps], key=lambda i: -pts.get(i, 0))
         rows.append(html.Div([
-            html.Div([html.Div(info.at[i, 'web_name'], className='pl-n'),
+            html.Div([html.I(className='pl-flag', title="Injury doubt") if i in doubt else None,
+                      html.Div(info.at[i, 'web_name'], className='pl-n'),
                       html.Div(f"{pts.get(i, 0) * (1 if i != line['cap'] else 3 if chip['chip'] == '3xc' else 2):.1f}", className='pl-p')],
                      className='pl' + (' cap' if i == line['cap'] else ' new' if i in new else ''))
             for i in ids], className='pitch-row'))
@@ -12174,6 +12245,8 @@ def _home_pitch(got=None):
     key = [html.Span([html.I(className='cap'), "Captain, points " + ("tripled" if chip['chip'] == '3xc' else "doubled")])]
     if new & set(line['xi']):
         key.append(html.Span([html.I(className='new'), "New signing"]))
+    if doubt:
+        key.append(html.Span([html.I(className='doubt'), "Injury doubt"]))
     return html.Div([
         html.Div([html.B(f"{total:.0f} points"), " projected for your best XI"], className='pitch-head'),
         html.Div(rows, className='pitch'), html.Div(key, className='pitch-key')])
@@ -12294,9 +12367,7 @@ def home_leagues(active, team_id, saved, version, now):
 def home_league_view(league_id, saved, version, team_id):
     if not league_id or not team_id or not version:
         return None
-    rank = next((g.get('rank') for g in my_leagues(team_id) or [] if g['id'] == int(league_id)), None)
-    place = _league_cached(('table', int(league_id), int(team_id)),
-                           lambda: league_position(get_data(), league_id, team_id, rank))
+    place = my_place(league_id, team_id)
     if not place:
         return html.P("FPL didn't return this league's table. Try again in a minute, or check the league ID on "
                       "This week.", className='hl-none')
@@ -13496,13 +13567,15 @@ def update_fixture_swings(_n):
 # --- CAPTAIN Optimiser ---
 @callback(
     [Output('cap-bar', 'figure'), Output('cap-ha-scatter', 'figure'), Output('cap-table', 'data'),
-     Output('cap-odds-note', 'children')],
+     Output('cap-odds-note', 'children'), Output('cap-mine', 'children'), Output('cap-mode', 'value')],
     [Input('cap-position', 'value'), Input('cap-team', 'value'), Input('cap-price', 'value'),
      Input('cap-minutes', 'value'), Input('cap-mode', 'value'),
-     Input('visit-captain', 'data')],
+     Input('visit-captain', 'data'), Input('mine-key', 'data')],
+    [State('saved-team-id', 'data'), State('saved-league-id', 'data'), State('pending-transfers', 'data')],
     prevent_initial_call=True
 )
-def update_captain(position, team, max_price, min_minutes, mode, _n):
+@with_pending
+def update_captain(position, team, max_price, min_minutes, mode, _n, _key, team_id, league_id):
     """
     Captain ranking, env-aware. Protect mode ranks by projected points
     (which now scale attacking output by the fixture's goal environment, so
@@ -13510,9 +13583,18 @@ def update_captain(position, team, max_price, min_minutes, mode, _n):
     Protect and Chase both rank by projected points, with top-manager
     ownership breaking near-ties (see CAPTAIN_TIEBREAK_PTS): popular picks
     when protecting, differentials when chasing. Ceiling ranks by P(15+).
-    Defensive: any failure renders an error message, never a dead page.
+    Until a mode is picked it follows the league you're trying to win: Chase
+    when someone is above you there, otherwise Protect. Your own players are
+    marked. Defensive: any failure renders an error message, never a dead page.
     """
     _need_visit(_n)
+    mine, place = set(), None
+    try:
+        mine = my_players(team_id)
+        place = my_place(league_id, team_id) if team_id and league_id else None
+    except Exception as e:
+        print(f"  Captain picks: your team is unavailable (non-fatal): {e}")
+    mode = mode or ('chase' if place and place['above'] else 'ev')
     try:
         filtered = filter_data(position, team, max_price, min_minutes,
                                positions_allowed=SEASON['outfield_positions'])
@@ -13548,7 +13630,7 @@ def update_captain(position, team, max_price, min_minutes, mode, _n):
                                      xref="paper", yref="paper", x=0.5, y=0.5, showarrow=False,
                                      font=dict(size=14, color=COLORS['text_light']))
             empty_fig.update_layout(template='plotly_white', height=400)
-            return empty_fig, empty_fig, [], _scorer_odds_note()
+            return empty_fig, empty_fig, [], _scorer_odds_note(), None, mode
 
         # The top 20 by the mode's ranking, drawn tallest first. In Protect /
         # Chase the ranking nudges near-ties by ownership, so it can differ
@@ -13560,10 +13642,10 @@ def update_captain(position, team, max_price, min_minutes, mode, _n):
             if 'fix_mult_next' in top_20.columns else pd.Series(1.0, index=top_20.index)
         bar_fig = go.Figure()
         bar_fig.add_trace(go.Bar(
-            x=[("\u2605 " if rk == 1 else "") + nm for nm, rk in zip(top_20['web_name'], top_20['_rank'])],
+            x=[("\u2605 " if rk == 1 else "") + nm + (f" ({v})" if v in ('H', 'A') else "")
+               for nm, rk, v in zip(top_20['web_name'], top_20['_rank'], top_20['next_venue'])],
             y=top_20[rank_col],
-            marker_color=[COLORS['primary'] if v == 'H' else MUTED_BAR
-                          for v in top_20['next_venue']],
+            marker_color=[COLORS['primary'] if int(i) in mine or not mine else MUTED_BAR for i in top_20['id']],
             marker_line=dict(color=[COLORS['primary'] if rk == 1 else 'rgba(0,0,0,0)'
                                     for rk in top_20['_rank']], width=2),
             text=[f"{v:.1f}" for v in top_20[rank_col]],
@@ -13614,12 +13696,16 @@ def update_captain(position, team, max_price, min_minutes, mode, _n):
                 'set_pieces', 'top_eo',
                 'next_opponent', 'next_venue', 'next_fdr',
                 'home_ppg', 'away_ppg', 'bps_per_90', 'ownership']
-        cols = [c for c in cols if c in filtered.columns]
+        filtered['mine'] = [int(int(i) in mine) for i in filtered['id']]
+        cols = [c for c in cols if c in filtered.columns] + ['mine']
         table_data = prepare_table_data(filtered.nlargest(50, '_order'), cols)
+        unit = {'p_15': '% chance of 15+', 'haul_pct': '% chance of a haul'}.get(rank_col, ' pts')
 
         return (ranked_bars(bar_fig),
                 tidy_scatter(ha_scatter, 'Points per game away', 'Points per game at home', 'Equal',
-                             lambda x, y: abs(y - x) + (x + y) / 4), table_data, _scorer_odds_note())
+                             lambda x, y: abs(y - x) + (x + y) / 4), table_data, _scorer_odds_note(),
+                _captain_summary(filtered, rank_col, unit, team_id, mine, place, mode),
+                mode)
 
     except Exception as e:
         import traceback
@@ -13629,7 +13715,41 @@ def update_captain(position, team, max_price, min_minutes, mode, _n):
                                x=0.5, y=0.5, showarrow=False,
                                font=dict(size=13, color=COLORS['danger_text']))
         err_fig.update_layout(template='plotly_white', height=400)
-        return err_fig, err_fig, [], None
+        return err_fig, err_fig, [], None, None, mode
+
+
+def _captain_summary(rows, rank_col, unit, team_id, mine, place, mode):
+    """Your best captain beside the best in the game, and what the bars mean."""
+    def tile(label, r):
+        fixture = f"{r['next_opponent']} ({r['next_venue']})" if r.get('next_opponent') else "No fixture"
+        return html.Div([html.P(label, className='tile-label'), html.Div(r['web_name'], className='tile-value'),
+                         html.Div(f"{float(r[rank_col]):.1f}{unit} | {fixture}", className='tile-sub')], className='tile')
+    best = rows.nlargest(1, '_order').iloc[0]
+    own = rows[rows['mine'] == 1]
+    tiles = []
+    if len(own):
+        # Home may have settled a near-tie by what your rivals will do: say the same here
+        yours = own.nlargest(1, '_order').iloc[0]
+        with _WEEK_LOCK:
+            seen = [v for v in _WEEK_CACHE.values() if v[1] == int(team_id) and not isinstance(v[2], str)]
+        plan_cap = max(seen, key=lambda v: v[0])[2][2]['cap'] if seen and mode != 'ceiling' else None
+        if plan_cap is not None and (own['id'] == plan_cap).any():
+            yours = own[own['id'] == plan_cap].iloc[0]
+        if int(yours['id']) == int(best['id']):
+            tiles = [tile("Best captain, and in your team", yours)]
+        else:
+            tiles = [tile("Best in your team", yours), tile("Best in the game, not in your team"
+                                                            if int(best['id']) not in mine else "Highest ranked here", best)]
+    says = []
+    if place and place['above'] and mode == 'chase':
+        says.append(f"You're {_nth(place['me']['place'])} in {place['name']}, so near-ties go to players fewer top managers own.")
+    elif place and not place['above'] and mode == 'ev':
+        says.append(f"You lead {place['name']}, so near-ties go to the popular pick.")
+    says.append("Dark bars are your players." if mine else
+                "Add your team ID on My squad and your own players are marked here.")
+    says.append("(H) is at home, (A) away. The star is the top pick once ownership has settled near-ties.")
+    return html.Div([html.Div(tiles, className='tile-grid') if tiles else None,
+                     html.P(" ".join(says), className='card-p', style={'margin': '14px 0 0' if tiles else 0})])
 
 
 def _scorer_odds_note():
@@ -14175,6 +14295,7 @@ def _pj_styles(view, gws):
     st = [{'if': {'column_id': 'name'}, 'fontWeight': '700'},
           {'if': {'column_id': 'total' if view == 'five' else 'proj'}, 'fontWeight': '800',
            'backgroundColor': '#f6f0f8'},
+          *_mine_rows('name'),
           {'if': {'filter_query': '{avail} < 100', 'column_id': 'news'}, 'backgroundColor': '#fff8e1',
            'color': '#7a5600'},
           {'if': {'filter_query': '{avail} < 50', 'column_id': 'news'}, 'backgroundColor': '#fde8ef',
@@ -14199,10 +14320,12 @@ def _pj_styles(view, gws):
      Output('pj-table', 'sort_by'), Output('pj-table', 'page_current'), Output('pj-note', 'children')],
     [Input('visit-projections', 'data'), Input('pj-view', 'value'), Input('pj-position', 'value'),
      Input('pj-team', 'value'), Input('pj-price', 'value'), Input('pj-search', 'value'),
-     Input('pj-own', 'value')],
+     Input('pj-own', 'value'), Input('mine-key', 'data')],
+    [State('saved-team-id', 'data'), State('pending-transfers', 'data')],
     prevent_initial_call=True
 )
-def render_projections(visit, view, position, team, max_price, search, max_own=None):
+@with_pending
+def render_projections(visit, view, position, team, max_price, search, max_own=None, _key=None, team_id=None):
     _need_visit(visit)
     view = 'five' if view == 'five' else 'next'
     data = get_data()
@@ -14211,6 +14334,9 @@ def render_projections(visit, view, position, team, max_price, search, max_own=N
         return (html.Div(), "No upcoming gameweek", "Projections return when the next gameweek is scheduled.",
                 [], [], [], [], 0, "")
     key = 'total' if view == 'five' else 'proj'
+    mine = my_players(team_id)
+    for r in rows:
+        r['mine'] = int(r['id'] in mine)
     if team and team != 'All':
         rows = [r for r in rows if r['team'] == team]
     if max_price not in (None, ''):
@@ -14233,7 +14359,7 @@ def render_projections(visit, view, position, team, max_price, search, max_own=N
             continue
         b = max(pool, key=lambda r: r[key])
         where = b['fixture'] if view == 'next' else f"{b['avg']:.1f} a week"
-        tiles.append(html.Div([html.P(f"Top {label.lower()}", className='tile-label'),
+        tiles.append(html.Div([html.P(f"Top {label.lower()}" + (", yours" if b['mine'] else ""), className='tile-label'),
                                html.Div(b['name'], className='tile-value', style={'fontSize': '22px'}),
                                html.Div(f"{b[key]:.1f} pts | {where}", className='tile-sub')], className='tile'))
     top = html.Div(tiles, className='tile-grid') if tiles else html.Div()
@@ -14254,6 +14380,8 @@ def render_projections(visit, view, position, team, max_price, search, max_own=N
         title = f"Gameweek {gws[0]}"
         sub = ("Projected points and where they come from. The eight parts from Playing to Conceded add up to "
                "the projection. v FPL is the model minus FPL's own xP.")
+    if mine:
+        sub = [sub, html.Span([html.I(className='mine-key'), "Your players"], className='mine-line')]
     parts = []
     dl = _uk_when((data.get('next_gw') or {}).get('deadline_time'))
     if dl:
@@ -14897,11 +15025,31 @@ def _league_cached(key, fetch):
 def my_leagues(team_id):
     """[{'id', 'name', 'rank'}] for the classic leagues this manager joined,
     leaving out the ones FPL adds everybody to (Overall, country, club...)."""
-    def fetch():
-        got = ((fetch_team_entry(int(team_id)) or {}).get('leagues') or {}).get('classic') or []
-        return [{'id': int(g['id']), 'name': g.get('name') or f"League {g['id']}", 'rank': g.get('entry_rank')}
-                for g in got if g.get('league_type') != 's']
-    return _league_cached(('mine', int(team_id)), fetch)
+    got = ((my_entry(team_id) or {}).get('leagues') or {}).get('classic') or []
+    return [{'id': int(g['id']), 'name': g.get('name') or f"League {g['id']}", 'rank': g.get('entry_rank')}
+            for g in got if g.get('league_type') != 's']
+
+
+def my_entry(team_id):
+    return _league_cached(('entry', int(team_id)), lambda: fetch_team_entry(int(team_id)))
+
+
+def my_players(team_id):
+    """The ids of the players you'll have next gameweek, transfers you've
+    added included (inside a with_pending callback), or an empty set."""
+    cur = (DATA.get('current_gw') or {}).get('id')
+    if not team_id or not cur:
+        return set()
+    got = _league_cached(('squad', int(team_id), json.dumps(_pending_for(team_id), default=str)),
+                         lambda: (fetch_team_picks(int(team_id), cur, planning=True) or {}).get('picks'))
+    return {int(p['element']) for p in got or []}
+
+
+def my_place(league_id, team_id):
+    """league_position for one of your leagues, remembered."""
+    rank = next((g.get('rank') for g in my_leagues(team_id) or [] if g['id'] == int(league_id)), None)
+    return _league_cached(('table', int(league_id), int(team_id)),
+                          lambda: league_position(get_data(), league_id, team_id, rank))
 
 
 def league_position(data, league_id, team_id, rank=None):
@@ -14966,11 +15114,17 @@ def week_sheet(team_id, settings, store):
         return say(f"The GW{nxt.get('id')} deadline has passed. New instructions are ready once FPL opens the next "
                    "gameweek, usually within the hour.")
     try:
-        got = week_decisions(data, team_id, settings)
-        if isinstance(got, str):
-            return say(got)
+        key = _week_key(team_id, settings)
+        with _WEEK_LOCK:
+            hit = _WEEK_CACHE.get(key)
+        if hit and not isinstance(hit[2], str) and time.time() - hit[0] < WEEK_CACHE_SECS:
+            got = hit[2]                         # Home has already worked it out
+        else:
+            got = week_decisions(data, team_id, settings)
+            if isinstance(got, str):
+                return say(got)
+            _save_week(key, team_id, got)
         q, chip, line = got
-        _save_week(_week_key(team_id, settings), team_id, got)
         prev = load_advice(team_id, store).get(q['gws'][0])
         entry = advice_entry(data, team_id, q, chip, prev)
     except Exception as e:
@@ -15043,11 +15197,9 @@ def week_sheet(team_id, settings, store):
     item("Starting XI", f"{total:.0f} points projected", *rows,
          html.P([html.B("Bench, in order: "), ", ".join(name[i] for i in line['bench'])]) if line['bench'] else None)
     # Fitness
-    dfa = data.get('df_active', pd.DataFrame())
-    mine = dfa[dfa['id'].isin(line['xi'] + line['bench'])]
-    bad = mine[pd.to_numeric(mine.get('avail_pct'), errors='coerce').fillna(100) < 100]
+    bad = flagged_players(line['xi'] + line['bench'])
     item("Before the deadline", "Check the team news",
-         *[html.P([html.B(r.web_name), f": {r.news or f'{r.avail_pct:.0f}% chance of playing'}"]) for r in bad.itertuples()],
+         *[html.P([html.B(n), f": {news}"]) for _, n, news, _ in bad],
          html.P(("Nobody else in your squad is flagged." if len(bad) else "Nobody in your squad is flagged.") +
                 " If that changes, get your instructions again."))
     aim = None
@@ -15969,10 +16121,33 @@ def planner_projections(data, gws, extra_ids=()):
 
 
 
+_PLAN_CACHE = {}                 # {key: (time, plan)}
+_PLAN_LOCK = threading.Lock()
+
+
 def solve_plan(data, team_id, ft_choice='auto', n_gws=5, max_hits=1, mode='auto', league_id=None, keep_ids=(),
                avoid_ids=()):
-    """The transfer plan, worked out once for every page that shows it (This
-    Week, Transfer planner, My squad), so they can't disagree. mode: 'auto'
+    """The transfer plan for these settings, worked out once and shared by
+    every page that shows it (Home, This week, Transfer planner, My squad)
+    until the data, the settings or your transfers change. A second page
+    asking while it's being worked out waits for that answer."""
+    settings = [ft_choice, int(n_gws or 5), int(max_hits or 0), mode or 'auto', int(league_id) if league_id else None,
+                sorted(int(i) for i in keep_ids or ()), sorted(int(i) for i in avoid_ids or ())]
+    key = _week_key(team_id, settings)
+    with _PLAN_LOCK:
+        hit = _PLAN_CACHE.get(key)
+        if hit and time.time() - hit[0] < WEEK_CACHE_SECS:
+            return hit[1]
+        got = _solve_plan(data, team_id, *settings)
+        if not isinstance(got, str):              # an error is tried again
+            _PLAN_CACHE[key] = (time.time(), got)
+            for k in sorted(_PLAN_CACHE, key=lambda k: _PLAN_CACHE[k][0])[:-3]:
+                del _PLAN_CACHE[k]
+        return got
+
+
+def _solve_plan(data, team_id, ft_choice, n_gws, max_hits, mode, league_id, keep_ids, avoid_ids):
+    """solve_plan without the memory. mode: 'auto'
     goes by your position in the league (most points without one). Returns an
     error string or a dict with the squad, projections, plan and rivals."""
     loaded = _load_entry_squad(team_id, data)
@@ -16566,8 +16741,8 @@ def run_transfer_plan_view(n_clicks, _ts, team_id, free_transfers, n_gws, max_hi
 
 
 # Team ID: typed once, remembered on this device, filled in everywhere.
-# Every box only feeds its page when a button is pressed, so filling them
-# in never sets anything off.
+# Every box only feeds its page when a button is pressed (by you, or by
+# AUTO_LOAD below when a page opens), so filling them in never sets anything off.
 TEAM_ID_INPUTS = ['squad-team-id-input', 'tp-team-id', 'cp-team-id', 'dd-team-id', 'pa-team-id', 'rv-my-id',
                   'mr-team-id', 'home-team-id']
 LEAGUE_ID_INPUTS = ['dd-league-id', 'tp-league', 'home-league-id']      # (Rivals and Chip planner can look at any league)
@@ -16606,6 +16781,126 @@ for _ids, _store, _blank in ((TEAM_ID_INPUTS, 'saved-team-id', False), (LEAGUE_I
         [Output(i, 'value') for i in _ids] + [Output(_store, 'data')],
         [Input(i, 'value') for i in _ids] + [Input(_store, 'data')],
     )
+
+
+# --- Pages that load themselves ---
+# Once the app knows your team (and league), opening one of these presses its
+# button for you: once per visit to fresh data, or after your team or league
+# changes. Typing an ID never sets it off; the button does.
+# {page: (button, needs a league)}
+AUTO_LOAD = {'my-squad': ('squad-load-btn', False), 'deadline': ('dd-load-btn', False),
+             'transfer-planner': ('tp-plan-btn', False), 'rivals': ('rv-load-btn', True)}
+clientside_callback(
+    """
+    function(active, version, team, league, rivals) {
+        var pages = %s, noUp = window.dash_clientside.no_update;
+        var ok = function(v) { return v !== null && v !== undefined && v !== '' && Number(v) > 0; };
+        var wants = !ok(rivals) && ok(league);          // Rivals starts on the league you're trying to win
+        var known = function(p) { return ok(team) && (!pages[p][1] || ok(league) || ok(rivals)); };
+        var typing = document.activeElement && document.activeElement.type === 'number'
+                     && document.activeElement.id !== 'tp-team-id';
+        if (!typing) {
+            Object.keys(pages).forEach(function(p) {
+                var bar = document.getElementById('idbar-' + p);
+                if (bar) { bar.open = !known(p); }
+            });
+        }
+        if (pages[active] && version && known(active) && !typing) {
+            setTimeout(function() {
+                var box = document.getElementById('rv-league-id'), btn = document.getElementById(pages[active][0]);
+                var lg = pages[active][1] ? (box ? box.value : '') : league;
+                var sign = [team, lg, String(version).split('-').slice(0, 2).join('-')].join('|');
+                window.__fplLoaded = window.__fplLoaded || {};
+                if (!btn || (pages[active][1] && !ok(lg)) || window.__fplLoaded[active] === sign) { return; }
+                window.__fplLoaded[active] = sign;
+                window.__fplAuto = true;
+                btn.click();
+                window.__fplAuto = false;
+            }, 80);
+        }
+        return [wants ? league : noUp, noUp];
+    }
+    """ % json.dumps(AUTO_LOAD),
+    [Output('rv-league-id', 'value', allow_duplicate=True), Output('auto-loaded', 'data')],
+    [Input('active-page', 'data'), Input('data-version', 'data'), Input('saved-team-id', 'data'),
+     Input('saved-league-id', 'data')],
+    State('rv-league-id', 'value'), prevent_initial_call='initial_duplicate',
+)
+
+# Pressing a button yourself folds its ID boxes away and, on the Transfer
+# planner, goes back up to the answer
+clientside_callback(
+    """
+    function() {
+        var pages = %s, trig = (window.dash_clientside.callback_context.triggered || [])[0];
+        if (trig && trig.value && !window.__fplAuto) {
+            var btn = trig.prop_id.split('.')[0];
+            Object.keys(pages).forEach(function(p) {
+                var bar = document.getElementById('idbar-' + p);
+                if (pages[p][0] === btn && bar) {
+                    var boxes = Array.prototype.slice.call(bar.querySelectorAll('input'));
+                    if (boxes.length && boxes[0].value) { bar.open = false; }
+                }
+            });
+            var area = document.getElementById('content-area');
+            if (btn === 'tp-plan-btn' && area) { area.scrollTo({top: 0, behavior: 'smooth'}); }
+        }
+        return window.dash_clientside.no_update;
+    }
+    """ % json.dumps(AUTO_LOAD),
+    Output('auto-loaded', 'data', allow_duplicate=True),
+    [Input(b, 'n_clicks') for b, _ in AUTO_LOAD.values()], prevent_initial_call=True,
+)
+
+clientside_callback(
+    """
+    function(n) {
+        var area = document.getElementById('content-area'), to = document.getElementById('tp-made');
+        if (n && area && to) {
+            area.scrollTo({top: area.scrollTop + to.getBoundingClientRect().top - area.getBoundingClientRect().top - 16, behavior: 'smooth'});
+        }
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output('auto-loaded', 'data', allow_duplicate=True), Input('tp-made-jump', 'n_clicks'), prevent_initial_call=True,
+)
+
+
+@callback(
+    [Output(f'who-{p}', 'children') for p in ('my-squad', 'deadline', 'transfer-planner', 'rivals')],
+    [Input('active-page', 'data'), Input('saved-team-id', 'data'), Input('saved-league-id', 'data'),
+     Input('rv-load-btn', 'n_clicks')],
+    State('rv-league-id', 'value'),
+)
+def who_for(active, team_id, league_id, _n, rival_league):
+    """Whose team, and which league, each of those pages is for."""
+    if active not in AUTO_LOAD:
+        raise PreventUpdate
+    if not team_id:
+        return ["Your team"] * 3 + ["Your league"]
+    team = (my_entry(team_id) or {}).get('name') or f"Team {team_id}"
+    names = {g['id']: g['name'] for g in my_leagues(team_id)}
+    league = lambda i: names.get(int(i), f"League {i}")
+    aim = [html.B(team), f", aiming to win {league(league_id)}"] if league_id else [html.B(team)]
+    looking = rival_league or league_id
+    return [html.B(team)], aim, aim, [html.B(league(looking)), f", for {team}"] if looking else [html.B(team)]
+
+
+# Captain picks and Projections mark your players. This changes only when your
+# team, league or transfers have, so opening either page draws it once.
+clientside_callback(
+    """
+    function(active, team, league, ts, now) {
+        if (active !== 'captain' && active !== 'projections') { return window.dash_clientside.no_update; }
+        var key = [team || '', league || '', ts || ''].join('|');
+        return key === now ? window.dash_clientside.no_update : key;
+    }
+    """,
+    Output('mine-key', 'data'),
+    [Input('active-page', 'data'), Input('saved-team-id', 'data'), Input('saved-league-id', 'data'),
+     Input('pending-transfers', 'modified_timestamp')],
+    State('mine-key', 'data'),
+)
 
 
 # =============================================================================
