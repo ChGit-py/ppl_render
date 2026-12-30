@@ -5854,7 +5854,8 @@ def _table(**kw):
         kw['style_cell_conditional'] = scc
 
     if len(cols) >= 7 and 'fixed_columns' not in kw:
-        kw['fixed_columns'] = {'headers': True, 'data': 1}
+        if cols[0]['id'] != 'rank':          # after a rank it's the name that stays: see .column-1 in the CSS
+            kw['fixed_columns'] = {'headers': True, 'data': 1}
         kw['style_table'] = {'minWidth': '100%', **(kw.get('style_table') or {})}
     return dash_table.DataTable(**kw)
 
@@ -7885,6 +7886,19 @@ app.index_string = '''
             /* Horizontal scroll for wide fixture grids, all screen sizes */
             .chart-scroll { overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
 
+            /* Names stay put while the rest scrolls sideways: the fixture grids... */
+            .fz-wrap { display: inline-block; min-width: 100%; vertical-align: top; }
+            .fz-names { position: sticky; left: 0; width: 0; height: 0; z-index: 3; }
+            .fz-panel { position: absolute; left: 0; top: 0; background: #ffffff; }
+            .fz-name { position: absolute; left: 0; right: 0; padding-right: 7px; text-align: right;
+                       font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+            /* ...and tables that don't already fix their first column. A rank or
+               a star before the name scrolls away; the name is what stays. */
+            .dash-spreadsheet:not(.dash-freeze-left) :is(td, th).column-0:not([data-dash-column="rank"]):not([data-dash-column="pick"]),
+            .dash-spreadsheet:not(.dash-freeze-left) :is(td, th).column-1:is([data-dash-column="player"], [data-dash-column="player_name"], [data-dash-column="manager"]),
+            .name-2 :is(td, th):nth-child(2) { position: sticky; left: 0; z-index: 2; background-color: #ffffff; }
+            .name-2 td:nth-child(2) { background-color: inherit; }
+
             /* Squad builder result rows: name/club left, price/score right */
             .sq-pos-card { flex: 1 1 300px; min-width: 0; }
             .sq-row { display: flex; justify-content: space-between; align-items: center;
@@ -9290,6 +9304,14 @@ def _card(title, desc, *children, how=None, how_title="How to read this"):
     return html.Div(body, style=CARD_STYLE)
 
 
+def _name_grid(id_):
+    """A grid of teams by gameweek that scrolls sideways under team names that
+    stay put. The names are drawn beside the chart, from the figure (below)."""
+    return html.Div(html.Div([html.Div(id=f'{id_}-names', className='fz-names'),
+                              dcc.Graph(id=id_, config={'displayModeBar': False})],
+                             id=f'{id_}-wrap', className='fz-wrap'), className='chart-scroll')
+
+
 def _price_box(id_):
     """Max price to type in, e.g. 7.5; empty means any price."""
     return dcc.Input(id=id_, type='number', value=None, min=0, placeholder='Any', debounce=0.6,
@@ -9578,8 +9600,7 @@ html.Div(id='mu-validation'),
                         html.H3("Style fit by fixture", style={'color': COLORS['primary'], 'marginBottom': '4px'}),
                         html.P("Green suits the attack, pink suits the defence. The tag is the biggest single edge. Tap a cell for the numbers.",
                                style={'color': COLORS['text_light'], 'fontSize': '13px'}),
-                        html.Div(dcc.Graph(id='mu-heatmap', config={'displayModeBar': False}),
-                                 className='chart-scroll'),
+                        _name_grid('mu-heatmap'),
                     ], style=CARD_STYLE),
                     html.Div([
                         html.H4("Set-piece targets", className='card-h'),
@@ -10463,9 +10484,7 @@ html.Div(id='mu-validation'),
 
                     html.Div([
                         dcc.Loading(
-                            html.Div(
-                                dcc.Graph(id='fo-heatmap', config={'displayModeBar': False}),
-                                className='chart-scroll'),
+                            _name_grid('fo-heatmap'),
                             type='circle', color=COLORS['primary']),
                         html.P("Tap any cell to see why it rates where it does.",
                                style={'color': COLORS['text_light'], 'fontSize': '12px',
@@ -10528,9 +10547,7 @@ html.Div(id='mu-validation'),
                                 style={'color': COLORS['primary'], 'marginBottom': '4px'}),
                         html.P("H is home, A is away. Past 15 gameweeks the names are hidden, so tap a cell to see the fixture.",
                                style={'color': COLORS['text_light'], 'marginBottom': '12px'}),
-                        html.Div(
-                            dcc.Graph(id='ticker-heatmap', config={'displayModeBar': False}),
-                            className='chart-scroll'),
+                        _name_grid('ticker-heatmap'),
                         html.P("On a small screen, swipe the grid sideways for later gameweeks.",
                                style={'color': COLORS['text_light'], 'fontSize': '12px',
                                       'margin': '6px 0 0 0'}),
@@ -11997,6 +12014,26 @@ clientside_callback(
     + [Output(f'tabs-{s}', 'style') for s in SECTION_PAGES],
     Input('active-page', 'data')
 )
+
+
+# --- Team names that stay put while a grid scrolls (see _name_grid) ---
+for _g in ('ticker-heatmap', 'fo-heatmap', 'mu-heatmap'):
+    clientside_callback(
+        """
+        function(fig) {
+            const d = fig && fig.data && fig.data[0], lay = (fig && fig.layout) || {}, m = lay.margin || {};
+            if (!d || d.type !== 'heatmap' || !d.y || !d.y.length) { return [[], {}]; }
+            const box = (cls, style, text) => ({type: 'Div', namespace: 'dash_html_components',
+                                                props: {className: cls, style: style, children: text}});
+            const row = (lay.height - m.t - m.b) / d.y.length;
+            const names = Array.from(d.y).map((n, i) => box('fz-name', {top: (m.t + i * row) + 'px',
+                                                            height: row + 'px', lineHeight: row + 'px'}, n));
+            return [[box('fz-panel', {width: m.l + 'px', height: lay.height + 'px'}, names)],
+                    lay.width ? {minWidth: lay.width + 'px'} : {}];
+        }
+        """,
+        [Output(f'{_g}-names', 'children'), Output(f'{_g}-wrap', 'style')], Input(_g, 'figure')
+    )
 
 
 # --- SECTIONS: open the page last used in that section (its first page if
@@ -13507,7 +13544,7 @@ def update_fixture_ticker(sort_by, num_gws, n):
         font=dict(family=FONT_FAMILY, size=12),
         xaxis=dict(side='top', tickangle=0 if n_cols <= 15 else -45,
                    fixedrange=True, tickfont=dict(size=tick_font)),
-        yaxis=dict(autorange='reversed', fixedrange=True, tickfont=dict(size=14)),
+        yaxis=dict(autorange='reversed', fixedrange=True, showticklabels=False, automargin=False),
         margin=dict(l=108, r=4, t=40, b=6),
     )
 
@@ -14236,7 +14273,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
                       margin=dict(t=34, b=6, l=108, r=4),
                       xaxis=dict(side='top', fixedrange=True,
                                  tickfont={'size': 14}),
-                      yaxis=dict(autorange='reversed', fixedrange=True, tickfont={'size': 14}),
+                      yaxis=dict(autorange='reversed', fixedrange=True, showticklabels=False, automargin=False),
                       font=dict(family=FONT_FAMILY))
 
     table = _table(
@@ -15891,7 +15928,7 @@ def load_my_squad(n_clicks, team_id, plan=None):
             html.H4(title, style={'color': COLORS['primary'], 'marginBottom': '12px'}),
             html.Div([
                 html.Table(
-                    [html.Thead(header), html.Tbody(rows)],
+                    [html.Thead(header), html.Tbody(rows)], className='name-2',
                     style={'width': '100%', 'borderCollapse': 'collapse', 'fontSize': '14px'}
                 )
             ], style={'overflowX': 'auto'})
@@ -18701,7 +18738,8 @@ def _matchup_heatmap(intel, data, gws, fixtures_by_team):
     fig.update_layout(
         template='plotly_white', height=40 * len(rows) + 70,
         width=118 + cell_w * max(len(gws), 1) + 28,
-        xaxis=dict(side='top', fixedrange=True), yaxis=dict(autorange='reversed', fixedrange=True),
+        xaxis=dict(side='top', fixedrange=True),
+        yaxis=dict(autorange='reversed', fixedrange=True, showticklabels=False, automargin=False),
         font=dict(family=FONT_FAMILY, size=12), margin=dict(l=110, r=18, t=40, b=10))
     return fig
 
