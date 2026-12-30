@@ -704,13 +704,23 @@ def free_transfers_from_history(history, next_gw):
     return ft
 
 
+def ft_choice_for(choice, next_gw):
+    """What the free transfers box means for `next_gw`: FT_AUTO or a number.
+    The box is saved as {'gw', 'n'}, and a number set for an earlier gameweek
+    no longer counts."""
+    if isinstance(choice, dict):
+        choice = choice.get('n') if next_gw and choice.get('gw') == next_gw else FT_AUTO
+    return FT_AUTO if choice in (None, '', FT_AUTO) else int(choice)
+
+
 def resolve_free_transfers(team_id, choice, next_gw, moves_made=None):
     """{'start', 'left', 'made', 'known', 'auto'}: this gameweek's free
     transfers. `choice` is the page's box: FT_AUTO, or a number the user set
     for the week before any transfers. Moves already added come off it."""
     p = _pending_for(team_id)
     made = len((p or {}).get('moves') or []) if moves_made is None else int(moves_made)
-    auto = choice in (None, '', FT_AUTO)
+    choice = ft_choice_for(choice, next_gw)
+    auto = choice == FT_AUTO
     start = free_transfers_from_history(fetch_entry_history(team_id), next_gw) if auto else int(choice)
     known = start is not None
     start = 1 if start is None else min(max(start, 0), MAX_FREE_TRANSFERS)
@@ -9287,6 +9297,7 @@ app.layout = html.Div([
     dcc.Store(id='saved-team-id', storage_type='local'),
     dcc.Store(id='saved-league-id', storage_type='local'),
     dcc.Store(id='auto-loaded'), dcc.Store(id='mine-key'),
+    dcc.Store(id='ft-set', storage_type='local'),      # free transfers you set yourself: {'gw', 'n'}
     dcc.Store(id='advice-log', storage_type='local'),
     dcc.Store(id='pending-transfers', storage_type='local'),
 
@@ -11326,9 +11337,9 @@ html.Div(id='xcs-form-note'),
                                 html.Label("Free transfers this week", className='f-label'),
                                 dcc.Dropdown(id='tp-ft', options=[{'label': 'Auto', 'value': FT_AUTO}] +
                                                                  [{'label': str(i), 'value': i} for i in range(0, 6)],
-                                             value=FT_AUTO, clearable=False, searchable=False,
-                                             persistence=True, persistence_type='local'),
-                                html.Div("Before any you've already made", className='tpn-sub'),
+                                             value=FT_AUTO, clearable=False, searchable=False),
+                                html.Div("Before any you've already made. A number you set lasts for this gameweek only.",
+                                         className='tpn-sub'),
                             ], className='tp-field'),
                             html.Div([
                                 html.Label("Play for", className='f-label'),
@@ -12053,9 +12064,28 @@ def filter_data(position, team, max_price, min_minutes, positions_allowed=None):
 # --- Pages that load your team, with your pending transfers applied ---
 # The Transfer Planner's settings, in solve_plan's order: every page showing
 # the plan uses them, so it's the same plan everywhere
-PLAN_SETTINGS = [State('tp-ft', 'value'), State('tp-plan-gws', 'value'), State('tp-max-hits', 'value'),
+PLAN_SETTINGS = [State('ft-set', 'data'), State('tp-plan-gws', 'value'), State('tp-max-hits', 'value'),
                  State('tp-mode', 'value'), State('tp-league', 'value'), State('tp-keep', 'value'),
                  State('tp-avoid', 'value')]
+
+
+# The free transfers box: a number you set is kept with its gameweek, and the
+# box goes back to Auto when the next one comes round
+@callback(Output('ft-set', 'data'), Input('tp-ft', 'value'), State('ft-set', 'data'), prevent_initial_call=True)
+def save_ft_choice(value, saved):
+    new = None if value in (None, '', FT_AUTO) else {'gw': DATA.get('next_gw_num'), 'n': int(value)}
+    if new == saved:
+        raise PreventUpdate
+    return new
+
+
+@callback(Output('tp-ft', 'value'), Input('data-version', 'data'), [State('ft-set', 'data'), State('tp-ft', 'value')],
+          prevent_initial_call=True)
+def show_ft_choice(_version, saved, shown):
+    want = ft_choice_for(saved, DATA.get('next_gw_num'))
+    if want == shown:
+        raise PreventUpdate
+    return want
 
 
 # HOME TAB (dynamic - rebuilds from fresh DATA on each interval tick)
@@ -16131,7 +16161,7 @@ def solve_plan(data, team_id, ft_choice='auto', n_gws=5, max_hits=1, mode='auto'
     every page that shows it (Home, This week, Transfer planner, My squad)
     until the data, the settings or your transfers change. A second page
     asking while it's being worked out waits for that answer."""
-    settings = [ft_choice, int(n_gws or 5), int(max_hits or 0), mode or 'auto', int(league_id) if league_id else None,
+    settings = [ft_choice_for(ft_choice, data.get('next_gw_num')), int(n_gws or 5), int(max_hits or 0), mode or 'auto', int(league_id) if league_id else None,
                 sorted(int(i) for i in keep_ids or ()), sorted(int(i) for i in avoid_ids or ())]
     key = _week_key(team_id, settings)
     with _PLAN_LOCK:
@@ -16237,7 +16267,7 @@ def _load_entry_squad(team_id, data):
 @callback(
     [Output('tp-team', 'children'), Output('tp-pt-out', 'options'), Output('tp-pt-squad', 'data')],
     [Input('visit-transfer-planner', 'data'), Input('tp-team-id', 'value'),
-     Input('pending-transfers', 'modified_timestamp'), Input('tp-ft', 'value')],
+     Input('pending-transfers', 'modified_timestamp'), Input('ft-set', 'data')],
     State('pending-transfers', 'data'),
     prevent_initial_call=True
 )
@@ -16413,7 +16443,12 @@ def run_transfer_plan(n_clicks, team_id, free_transfers, n_gws, max_hits, mode='
                                                  else ".")], className='tpn-total')
     else:
         total = html.P(f"No transfer in {span} beats the team you have.", className='tpn-total')
-    limits = []
+    limits, ft = [], q['ft']
+    if not ft['auto']:
+        limits.append(f"Uses the {ft['start']} free transfer{'s' if ft['start'] != 1 else ''} you set for "
+                      f"GW{gws[0]} under More options, not FPL's record.")
+    if ft['made']:
+        limits.append(f"Counts the {ft['made']} transfer{'s' if ft['made'] != 1 else ''} you've added for GW{gws[0]}.")
     if weights:
         limits.append((f"Between close buys, prefers players {own_src} " +
                        ("don't own." if q['mode'] == 'chase' else "own.")))
