@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import io
 import json
+import hashlib
 import itertools
 import re
 import sqlite3
@@ -9306,7 +9307,8 @@ def _card(title, desc, *children, how=None, how_title="How to read this"):
 
 def _name_grid(id_):
     """A grid of teams by gameweek that scrolls sideways under team names that
-    stay put. The names are drawn beside the chart, from the figure (below)."""
+    stay put. The names are drawn over the chart's own, from the figure (below);
+    the chart keeps its own so they still show if the others can't."""
     return html.Div(html.Div([html.Div(id=f'{id_}-names', className='fz-names'),
                               dcc.Graph(id=id_, config={'displayModeBar': False})],
                              id=f'{id_}-wrap', className='fz-wrap'), className='chart-scroll')
@@ -9371,6 +9373,10 @@ def _need_visit(visit):
         raise PreventUpdate
 
 
+# Which version of the app this is: an open page reloads itself when it changes
+with open(os.path.abspath(__file__), 'rb') as _f:
+    APP_BUILD = hashlib.md5(_f.read(), usedforsecurity=False).hexdigest()[:10]
+
 app.layout = html.Div([
     # Interval + stores
     dcc.Interval(id='refresh-interval', interval=2 * 60 * 1000, n_intervals=0),
@@ -9378,6 +9384,7 @@ app.layout = html.Div([
     dcc.Store(id='active-page-local'),
     # Lazy page rendering — see LAZY_PAGES / gate_page_renders below.
     dcc.Store(id='data-version'),
+    dcc.Store(id='page-build', data=APP_BUILD),
     dcc.Store(id='page-rendered', data={}),
     *[dcc.Store(id=f'visit-{p}') for p in LAZY_PAGES],
     dcc.Store(id='my-squad-store', data=None),
@@ -12106,6 +12113,23 @@ clientside_callback(
 )
 
 
+# --- A page left open while a new version goes live: reload it once, so an old
+# page is never fed new charts it can't draw ---
+clientside_callback(
+    """
+    function(version, build) {
+        const live = version ? version.split('-')[0] : build;
+        if (build && live !== build && sessionStorage.getItem('reloaded-for') !== live) {
+            sessionStorage.setItem('reloaded-for', live);
+            window.location.reload();
+        }
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output('page-build', 'modified_timestamp'), Input('data-version', 'data'), State('page-build', 'data')
+)
+
+
 @callback(
     [Output('gw-status-text', 'children'), Output('last-updated-text', 'children'),
      Output('data-version', 'data')],
@@ -12116,7 +12140,7 @@ def update_refresh_status(n):
     last = DATA.get('last_refresh', 0)
     # Changes only when the data does: a full refresh, or the heavy stats
     # phase finishing after startup. Drives lazy page re-renders.
-    version = (f"{int(last)}-{int(bool(DATA.get('heavy_loaded', False)))}"
+    version = (f"{APP_BUILD}-{int(last)}-{int(bool(DATA.get('heavy_loaded', False)))}"
                f"-{DATA.get('shots_version', 0)}-{int(DATA.get('price_tracker_at') or 0)}"
                f"-{DATA.get('model_score_version', 0)}") if last else None
     return gw_text, status_text, version
@@ -13544,7 +13568,7 @@ def update_fixture_ticker(sort_by, num_gws, n):
         font=dict(family=FONT_FAMILY, size=12),
         xaxis=dict(side='top', tickangle=0 if n_cols <= 15 else -45,
                    fixedrange=True, tickfont=dict(size=tick_font)),
-        yaxis=dict(autorange='reversed', fixedrange=True, showticklabels=False, automargin=False),
+        yaxis=dict(autorange='reversed', fixedrange=True, tickfont=dict(size=14), automargin=False),
         margin=dict(l=108, r=4, t=40, b=6),
     )
 
@@ -14273,7 +14297,7 @@ def update_fixture_outlook(page, n_gws, view, sort_by, basis='all'):
                       margin=dict(t=34, b=6, l=108, r=4),
                       xaxis=dict(side='top', fixedrange=True,
                                  tickfont={'size': 14}),
-                      yaxis=dict(autorange='reversed', fixedrange=True, showticklabels=False, automargin=False),
+                      yaxis=dict(autorange='reversed', fixedrange=True, tickfont=dict(size=14), automargin=False),
                       font=dict(family=FONT_FAMILY))
 
     table = _table(
@@ -18739,7 +18763,7 @@ def _matchup_heatmap(intel, data, gws, fixtures_by_team):
         template='plotly_white', height=40 * len(rows) + 70,
         width=118 + cell_w * max(len(gws), 1) + 28,
         xaxis=dict(side='top', fixedrange=True),
-        yaxis=dict(autorange='reversed', fixedrange=True, showticklabels=False, automargin=False),
+        yaxis=dict(autorange='reversed', fixedrange=True, tickfont=dict(size=14), automargin=False),
         font=dict(family=FONT_FAMILY, size=12), margin=dict(l=110, r=18, t=40, b=10))
     return fig
 
