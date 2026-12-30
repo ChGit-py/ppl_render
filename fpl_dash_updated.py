@@ -3,6 +3,18 @@ Fantasy Premier League Analytics Dashboard
 Track Defensive Contributions, Expected Metrics, and Value Picks
 """
 
+# Render's free plan has 512 MB. Left alone, Linux gives each thread its own
+# pool of memory and rarely takes back what's freed, so the app grew with every
+# refresh until it was stopped. Two shared pools, and big blocks handed straight
+# back, keep it level. Set before anything else loads; does nothing on a Mac.
+import ctypes
+try:
+    _LIBC = ctypes.CDLL('libc.so.6')
+    _LIBC.mallopt(-8, 2)              # M_ARENA_MAX
+    _LIBC.mallopt(-3, 256 * 1024)     # M_MMAP_THRESHOLD
+except (OSError, AttributeError):
+    _LIBC = None
+
 import requests
 import pandas as pd
 import numpy as np
@@ -30,6 +42,25 @@ import pulp
 # =============================================================================
 
 FPL_BASE_URL = "https://fantasy.premierleague.com/api"
+
+
+def release_memory(label=None):
+    """Hand freed memory back to the system. With a label, also clear out
+    anything unused and log what the app is using, for Render's logs."""
+    if label:
+        gc.collect()
+    if _LIBC is not None:
+        try:
+            _LIBC.malloc_trim(0)
+        except AttributeError:
+            pass
+    if label:
+        try:
+            with open('/proc/self/status') as f:
+                mb = {k: int(v.split()[0]) // 1024 for k, v in (ln.split(':', 1) for ln in f) if k in ('VmRSS', 'VmHWM')}
+            print(f"  Memory after {label}: {mb['VmRSS']} MB (most so far {mb['VmHWM']} MB)")
+        except (OSError, KeyError, ValueError):
+            pass
 
 
 def adaptive_min_minutes(base, gw_elapsed):
@@ -1460,6 +1491,9 @@ def _minmax_norm(series, index):
     return ((s - lo) / (hi - lo)).fillna(0.0)
 
 
+CAPTAIN_SIM_BLOCK = 400
+
+
 def compute_captain_distribution(df, n_sims=4000, seed=17):
     """
     Full points DISTRIBUTION for the next gameweek, per player, by simulation.
@@ -1543,29 +1577,38 @@ def compute_captain_distribution(df, n_sims=4000, seed=17):
     lam_sv_c = (num('xp_lam_saves') if 'xp_lam_saves' in df.columns else lam_sv / p_st)
     lam_gc_c = (num('xp_lam_gc') if 'xp_lam_gc' in df.columns else lam_gc / p_st)
 
-    N, P = n_sims, len(idx)
-    pts = np.zeros((N, P))
-    for k in range(int(n_fx.max()) if len(n_fx) else 0):
-        live = (n_fx > k)                       # players with a (k+1)th match
-        started = (rng.random((N, P)) < p_start) & live
-        cameo = (~started) & (rng.random((N, P)) < p_cameo) & live
-        played = started | cameo
+    # A few hundred at a time: all of them at once needs 60 MB more
+    P, done = len(idx), 0
+    over_10, over_15, total = np.zeros(P), np.zeros(P), np.zeros(P)
+    while done < n_sims:
+        N = min(CAPTAIN_SIM_BLOCK, n_sims - done)
+        pts = np.zeros((N, P))
+        for k in range(int(n_fx.max()) if len(n_fx) else 0):
+            live = (n_fx > k)                       # players with a (k+1)th match
+            started = (rng.random((N, P)) < p_start) & live
+            cameo = (~started) & (rng.random((N, P)) < p_cameo) & live
+            played = started | cameo
 
-        pts += np.where(started, 2.0, np.where(cameo, 1.0, 0.0))
-        pts += rng.poisson(np.broadcast_to(lam_g_c, (N, P))) * gpts * played
-        pts += rng.poisson(np.broadcast_to(lam_a_c, (N, P))) * ASSIST_POINTS * played
-        pts += (rng.random((N, P)) < p_cs_c) * cpts * started
-        pts += (rng.random((N, P)) < p_dc_c) * DEFCON_POINTS * started
-        pts += np.where(is_gk, rng.poisson(np.broadcast_to(np.maximum(lam_sv_c, 1e-9),
-                                                          (N, P))) // 3, 0) * started
-        conceded = rng.poisson(np.broadcast_to(np.maximum(lam_gc_c, 1e-9), (N, P)))
-        pts -= np.where(is_def_unit, conceded // 2, 0) * started
-        pts += rng.binomial(3, np.clip(m_bon_c / 3.0, 0, 1), size=(N, P)) * played
+            pts += np.where(started, 2.0, np.where(cameo, 1.0, 0.0))
+            pts += rng.poisson(np.broadcast_to(lam_g_c, (N, P))) * gpts * played
+            pts += rng.poisson(np.broadcast_to(lam_a_c, (N, P))) * ASSIST_POINTS * played
+            pts += (rng.random((N, P)) < p_cs_c) * cpts * started
+            pts += (rng.random((N, P)) < p_dc_c) * DEFCON_POINTS * started
+            pts += np.where(is_gk, rng.poisson(np.broadcast_to(np.maximum(lam_sv_c, 1e-9),
+                                                              (N, P))) // 3, 0) * started
+            conceded = rng.poisson(np.broadcast_to(np.maximum(lam_gc_c, 1e-9), (N, P)))
+            pts -= np.where(is_def_unit, conceded // 2, 0) * started
+            pts += rng.binomial(3, np.clip(m_bon_c / 3.0, 0, 1), size=(N, P)) * played
+        over_10 += (pts >= 10).sum(axis=0)
+        over_15 += (pts >= 15).sum(axis=0)
+        total += pts.sum(axis=0)
+        done += N
 
+    n = max(done, 1)
     return pd.DataFrame({
-        'p_10': pd.Series((pts >= 10).mean(axis=0) * 100, index=idx).round(1),
-        'p_15': pd.Series((pts >= 15).mean(axis=0) * 100, index=idx).round(1),
-        'sim_mean': pd.Series(pts.mean(axis=0), index=idx).round(2),
+        'p_10': pd.Series(over_10 / n * 100, index=idx).round(1),
+        'p_15': pd.Series(over_15 / n * 100, index=idx).round(1),
+        'sim_mean': pd.Series(total / n, index=idx).round(2),
     })
 
 
@@ -6194,10 +6237,16 @@ def sync_understat_shots():
             conn.close()
 
         changed = fetched > 0 or DATA.get('shot_intel') is None
-        intel = build_shot_intel(shots, rosters, matches, DATA.get('teams_df'),
-                                 DATA.get('fixtures_data'), DATA.get('df_active'))
+        # While Understat can't be reached this runs every 10 minutes: only
+        # rebuild for new matches, or when the FPL data has refreshed since
+        if changed or DATA.get('shot_intel_from') != DATA.get('last_refresh'):
+            built_from = DATA.get('last_refresh')
+            intel = build_shot_intel(shots, rosters, matches, DATA.get('teams_df'),
+                                     DATA.get('fixtures_data'), DATA.get('df_active'))
+        else:
+            built_from, intel = DATA.get('shot_intel_from'), DATA.get('shot_intel')
         with DATA_LOCK:
-            DATA['shot_intel'] = intel
+            DATA['shot_intel'], DATA['shot_intel_from'] = intel, built_from
             if changed and intel is not None:
                 DATA['shots_version'] = int(time.time())
             DATA['shots_status'] = {
@@ -7417,6 +7466,7 @@ def refresh_all_data():
     refresh_core_data()
     gc.collect()  # Free Phase 1 temporaries before heavy Phase 2
     refresh_heavy_data()
+    release_memory('the refresh')
 
 
 # The data refreshes on a background timer, so it's usually fresh before
@@ -7432,6 +7482,7 @@ def _refresh_timer_loop():
         time.sleep(REFRESH_CHECK_SECONDS)
         try:
             check_and_refresh()
+            release_memory()
         except Exception as e:
             print(f"  Background refresh check failed (non-fatal): {e}")
 

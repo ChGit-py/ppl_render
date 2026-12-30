@@ -154,6 +154,7 @@ The app is deployed on [Render](https://render.com/) and **auto-deploys from `ma
 > On Render's **free plan**:
 > - The instance sleeps after inactivity, which delays the first request by up to a minute. An uptime monitor (e.g. UptimeRobot) pinging the site every few minutes keeps it awake.
 > - Memory is capped at **512 MB**. Use **one worker**: every extra gunicorn worker loads its own full copy of the data.
+> - Each refresh logs a line like `Memory after the refresh: 170 MB (most so far 190 MB)`, so a climb towards the cap shows up in Render's logs.
 > - The disk is reset on every deploy, so anything worth keeping (Model lab projections) is saved to GitHub.
 
 ---
