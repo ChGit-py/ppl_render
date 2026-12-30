@@ -7470,9 +7470,10 @@ def refresh_all_data():
 
 
 # The data refreshes on a background timer, so it's usually fresh before
-# anyone opens the app (it used to wait for a visit to find it stale). The
-# timer is started per process, on import and again on the first request,
-# so it also runs under servers that fork worker processes after import.
+# anyone opens the app (it used to wait for a visit to find it stale). It
+# starts with a process's first request, not on import: Render runs gunicorn
+# with --preload, which loads the app in a parent process that never serves a
+# page, and a timer there did every refresh a second time, in its own memory.
 REFRESH_CHECK_SECONDS = int(os.environ.get('FPL_REFRESH_CHECK_SECONDS', '300'))
 _REFRESH_TIMER_PID = None
 
@@ -7537,11 +7538,15 @@ cache_hit = load_cache()
 if not cache_hit:
     print("  No cache — running full synchronous data load...")
     refresh_all_data()  # Phase 1 + Phase 2, blocks until complete
-ensure_refresh_timer()   # from here on, refreshes every 3 hours on its own
-# Saved projections live in GitHub (when set up): read them back now so the
-# Model vs FPL scoreboard is complete straight after a deploy
-threading.Thread(target=lambda: (refresh_model_scoreboard() if DATA.get('bootstrap_data') else None),
-                 daemon=True, name='model-scoreboard').start()
+elif DATA.get('bootstrap_data'):
+    # Saved projections live in GitHub (when set up): read them back so the
+    # Model vs FPL scoreboard is complete (a full load has just done this)
+    try:
+        refresh_model_scoreboard()
+    except Exception as e:
+        print(f"  Model vs FPL scoreboard unavailable (non-fatal): {e}")
+gc.collect()
+gc.freeze()              # what's loaded now stays shared between gunicorn's processes
 
 # Convenience references for layout building (used once at startup)
 df = DATA['df']
@@ -7574,6 +7579,7 @@ app = Dash(__name__, meta_tags=[
     {"name": "viewport", "content": "width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover"}
 ])
 server = app.server
+server.before_request(ensure_refresh_timer)   # from the first request on, refreshes every 3 hours by itself
 
 # Responsive CSS for mobile devices
 app.index_string = '''
