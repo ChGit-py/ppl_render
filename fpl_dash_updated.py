@@ -7065,6 +7065,7 @@ def refresh_core_data():
         try:
             with DATA_LOCK:
                 _dl_owners = DATA.get('deadline_owners') or {}
+            df_active = df_active.copy()          # one tidy block again after all the columns added above
             DATA_DELTA_BASIS = apply_deadline_deltas(df_active, _dl_owners, bootstrap_data,
                                                      total_managers)
         except Exception as e:
@@ -8569,6 +8570,14 @@ app.index_string = '''
             {%config%}
             {%scripts%}
             {%renderer%}
+            <script>
+                // Charts take a finger drag for themselves (to zoom), which stops the
+                // page scrolling when it starts on one. Keep the touch from them: the
+                // page scrolls, and a tap still shows a chart's values.
+                document.addEventListener('touchstart', function (e) {
+                    if (e.target.closest && e.target.closest('.js-plotly-plot')) { e.stopPropagation(); }
+                }, {capture: true, passive: true});
+            </script>
             <script>
                 // Older iOS versions only expose navigator.standalone, not the media query
                 if (window.navigator.standalone) {
